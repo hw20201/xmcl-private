@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -50,14 +49,21 @@ function checkArchitecture(data, name) {
 }
 checkArchitecture(await readFile(helper), 'Tailscale relay')
 const nativeModules = []
+const platformSpecificNotLoaded = []
 for (const entry of entries.filter(name => name.endsWith('.node'))) {
   const relative = entry.slice(1)
   const data = asar.extractFile(appAsar, relative)
   // The upstream optional ssh2 crypto adapter is a JavaScript false stub.
   if (data.toString('utf8').trim() === 'module.exports = false;') continue
+  // The shared upstream bundle contains this optional Windows-only adapter.
+  // getWindowsUtils catches its unavailable-platform load on Linux.
+  if (relative === 'windows-utils.node' && process.platform !== 'win32') {
+    platformSpecificNotLoaded.push(relative)
+    continue
+  }
   checkArchitecture(data, relative)
-  const nativePath = join(resources, 'app.asar.unpacked', relative)
-  assert(existsSync(nativePath), `Native module must be unpacked: ${relative}`)
+  // Electron supports native modules inside ASAR and extracts them when loaded.
+  const nativePath = join(appAsar, relative)
   nativeModules.push(nativePath)
 }
 assert(nativeModules.some(name => name.endsWith('koffi.node')), 'Missing Koffi native module')
@@ -70,7 +76,7 @@ try {
     // Match MicrosoftOAuthClient's adjacent DLL layout without touching the app.
     temporaryNativeDirectory = await mkdtemp(join(tmpdir(), 'xmcl-private-native-'))
     const msalNode = join(temporaryNativeDirectory, 'msal-node-runtime.node')
-    await copyFile(nativeModules[msalIndex], msalNode)
+    await writeFile(msalNode, asar.extractFile(appAsar, 'msal-node-runtime-x64.node'))
     await writeFile(join(temporaryNativeDirectory, 'msalruntime.dll'), asar.extractFile(appAsar, 'msalruntime-x64.dll'))
     loadModules[msalIndex] = msalNode
   }
@@ -100,6 +106,7 @@ const report = {
   platform: process.platform, arch, revision: marker.revision,
   bundledRenderer: true, bundledRelay: true, privateUpdates: true,
   relayExecutableStarts: true, nativeModulesLoaded: nativeModules.map(name => name.slice(resources.length + 1)),
+  platformSpecificNotLoaded,
   artifacts,
 }
 await writeFile(join(output, `private-package-verification-${process.platform}-${arch}.json`), JSON.stringify(report, null, 2))
