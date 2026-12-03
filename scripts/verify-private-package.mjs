@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -61,10 +62,29 @@ for (const entry of entries.filter(name => name.endsWith('.node'))) {
 }
 assert(nativeModules.some(name => name.endsWith('koffi.node')), 'Missing Koffi native module')
 assert(nativeModules.some(name => name.endsWith('node_datachannel.node')), 'Missing WebRTC native module')
-const load = spawnSync(executable, ['-e', 'for (const file of process.argv.slice(1)) require(file); console.log("native modules loaded")', ...nativeModules], {
-  env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 30000,
-})
-assert.equal(load.status, 0, `Packaged Electron could not load native modules: ${load.stderr || load.error}`)
+const loadModules = [...nativeModules]
+let temporaryNativeDirectory
+try {
+  const msalIndex = nativeModules.findIndex(name => name.endsWith('msal-node-runtime-x64.node'))
+  if (msalIndex >= 0) {
+    // Match MicrosoftOAuthClient's adjacent DLL layout without touching the app.
+    temporaryNativeDirectory = await mkdtemp(join(tmpdir(), 'xmcl-private-native-'))
+    const msalNode = join(temporaryNativeDirectory, 'msal-node-runtime.node')
+    await copyFile(nativeModules[msalIndex], msalNode)
+    await writeFile(join(temporaryNativeDirectory, 'msalruntime.dll'), asar.extractFile(appAsar, 'msalruntime-x64.dll'))
+    loadModules[msalIndex] = msalNode
+  }
+  const load = spawnSync(executable, ['-e', 'for (const file of process.argv.slice(1)) require(file); console.log("native modules loaded")', ...loadModules], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 30000,
+  })
+  assert.equal(load.status, 0, `Packaged Electron could not load native modules: ${load.stderr || load.error}`)
+} finally {
+  if (temporaryNativeDirectory) {
+    assert.equal(dirname(temporaryNativeDirectory), tmpdir())
+    assert(temporaryNativeDirectory.startsWith(join(tmpdir(), 'xmcl-private-native-')))
+    await rm(temporaryNativeDirectory, { recursive: true })
+  }
+}
 const help = spawnSync(helper, ['--help'], { encoding: 'utf8', timeout: 10000 })
 assert.equal(help.status, 0, `Packaged relay did not start: ${help.stderr || help.error}`)
 assert((help.stdout + help.stderr).includes('target-host'), 'Unexpected relay help output')
