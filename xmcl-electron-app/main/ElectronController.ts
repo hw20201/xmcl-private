@@ -119,7 +119,20 @@ export class ElectronController implements LauncherAppController {
   constructor(protected app: ElectronLauncherApp) {
     this.multiplayerNetworkDiagnostics = new MultiplayerNetworkDiagnosticsController(ipcMain)
     this.tailscaleRelay = new TailscaleRelayController(ipcMain, app.appDataPath)
-    electronApp.on('before-quit', () => this.tailscaleRelay.dispose())
+    let relayStopped = false
+    let relayStopping = false
+    electronApp.on('before-quit', (event) => {
+      if (relayStopped) return
+      event.preventDefault()
+      if (relayStopping) return
+      relayStopping = true
+      void this.tailscaleRelay.dispose().catch((error: unknown) => {
+        console.warn('[XMCL Tailscale relay] Could not stop helper:', error)
+      }).then(() => {
+        relayStopped = true
+        electronApp.quit()
+      })
+    })
     plugins.forEach(p => p.call(this))
 
     if (app.platform.os === 'windows') {

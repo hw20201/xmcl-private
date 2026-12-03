@@ -1938,7 +1938,8 @@ server:
   launchPinned: 已固定
   launchTargetHint: 此实例会直接启动进入已固定的服务器，要切换回客户端吗？
   privateRoute: 私密线路
-  privateRouteActive: '私密线路已连接：{host}:{port}'
+  privateRouteActive: '私密线路已就绪：{host}:{port}'
+  privateRoutePreparing: 正在准备私密线路…
   privateRouteAuth: 请在浏览器中登录 Tailscale 并接受服务器共享邀请，然后返回此处。
   privateRouteConnect: 连接并启动
   privateRouteHint: 请填写服务器的 Tailscale MagicDNS 名称或 Tailscale IP；原服务器条目不会被修改。

@@ -1942,7 +1942,8 @@ server:
   launchPinned: Pinned
   launchTargetHint: This instance launches straight into the pinned server. Switch back to the client?
   privateRoute: Private line
-  privateRouteActive: 'Private line active: {host}:{port}'
+  privateRouteActive: 'Private line ready: {host}:{port}'
+  privateRoutePreparing: Preparing the private line…
   privateRouteAuth: Sign in to Tailscale in the browser and accept the server-sharing invitation, then return here.
   privateRouteConnect: Connect and launch
   privateRouteHint: Use the server's Tailscale MagicDNS name or Tailscale IP. The original server entry is not changed.

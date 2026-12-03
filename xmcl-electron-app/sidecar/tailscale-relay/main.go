@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"tailscale.com/tsnet"
 )
@@ -115,70 +113,18 @@ func run(ctx context.Context, host string, port int, stateDir string) error {
 	}
 	defer node.Close()
 
-	upDone := make(chan error, 1)
-	go func() {
-		_, err := node.Up(ctx)
-		upDone <- err
-	}()
-	go func() {
-		<-ctx.Done()
-		_ = listener.Close()
-	}()
-
-	select {
-	case err := <-upDone:
-		if err != nil {
-			return fmt.Errorf("connect to Tailscale: %w", err)
-		}
-	case <-ctx.Done():
-		return ctx.Err()
+	stopListening := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	defer stopListening()
+	if _, err := node.Up(ctx); err != nil {
+		return fmt.Errorf("connect to Tailscale: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	emit(event{Type: "ready", Port: localPort})
 	remoteAddress := net.JoinHostPort(host, fmt.Sprint(port))
-	for {
-		local, err := listener.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return nil
-			}
-			return fmt.Errorf("accept loopback connection: %w", err)
-		}
-		go proxy(ctx, node, local, remoteAddress)
-	}
-}
-
-func proxy(ctx context.Context, node *tsnet.Server, local net.Conn, target string) {
-	defer local.Close()
-	dialCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	remote, err := node.Dial(dialCtx, "tcp", target)
-	if err != nil {
-		return
-	}
-	defer remote.Close()
-
-	copied := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(remote, local)
-		if halfCloser, ok := remote.(interface{ CloseWrite() error }); ok {
-			_ = halfCloser.CloseWrite()
-		} else {
-			_ = remote.Close()
-		}
-		copied <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(local, remote)
-		if halfCloser, ok := local.(interface{ CloseWrite() error }); ok {
-			_ = halfCloser.CloseWrite()
-		} else {
-			_ = local.Close()
-		}
-		copied <- struct{}{}
-	}()
-	<-copied
-	<-copied
+	return serve(ctx, listener, node.Dial, remoteAddress, emit)
 }
 
 func main() {

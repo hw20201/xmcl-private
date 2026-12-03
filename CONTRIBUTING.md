@@ -415,9 +415,46 @@ Refer from [this gist](https://gist.github.com/joshbuchea/6f47e86d2510bce28f8e7f
 
 ### How To Build
 
-Electron builds compile the bundled Tailscale relay from
+Electron development and release builds compile the bundled Tailscale relay from
 `xmcl-electron-app/sidecar/tailscale-relay`; install Go 1.26.4 or newer before
-building the Electron app.
+running `pnpm dev:main` or building the Electron app. The development task builds
+the helper once before starting its main-process watcher; restart that task after
+changing Go sources. See the [relay guide](xmcl-electron-app/sidecar/tailscale-relay/README.md)
+for its protocol, manual usage, reuse comparison, and packaging limits.
+
+The private line requires a complete Electron installation containing the helper
+under `resources/tailscale-relay`. ASAR-only downloads and updates do not install
+or refresh this native executable. Use a complete package when updating this
+prototype. The dedicated `.github/workflows/private-relay.yml` builds Windows x64
+NSIS/portable ZIP and Linux x64 AppImage/DEB/portable archives from
+`release/private-relay-*` branches in this private repository. It never calls the
+upstream release workflow. These packages contain a private-distribution marker
+and require manual complete-package updates; official and ASAR-only updates are
+blocked, including cached update metadata.
+
+For a native private build, use `XMCL_PRIVATE_BUILD=1 pnpm --prefix=xmcl-electron-app build:all`
+after building the renderer. Linux targets can be narrowed with
+`XMCL_PRIVATE_TARGETS=tar.xz` (useful for ARM64 hosts without FPM packaging tools).
+Run `node scripts/verify-private-package.mjs` afterward to check bundled native
+architectures, load native modules using the packaged Electron, start the bundled
+relay, and record complete-package hashes. The private preview installers are
+unsigned; production signing and authenticated automatic updates are separate work.
+
+Relay readiness means the local listener and Tailscale node are ready. The game
+connection checks whether the destination is reachable; target connection errors
+are displayed in the server settings without stopping the entire relay.
+
+To check forwarding logic without a Tailscale account or a Minecraft server:
+
+```bash
+cd xmcl-electron-app/sidecar/tailscale-relay
+go test -race ./...
+go test -run '^$' -bench . -benchmem
+```
+
+These local tests measure forwarding overhead, not real tailnet latency. Measure
+direct and DERP paths separately against an authorized server before making
+claims about game latency.
 
 The current launcher require to run 2 commands to build
 

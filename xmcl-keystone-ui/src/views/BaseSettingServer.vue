@@ -93,11 +93,12 @@
       <span class="text-xs text-gray-500">{{ t('server.launchTargetHint') }}</span>
       <div class="flex items-center gap-1">
         <v-btn
+          v-if="relayApi"
           size="x-small"
           variant="text"
           color="primary"
           prepend-icon="lan"
-          :disabled="privateRelay?.active"
+          :disabled="privateConnecting"
           :loading="privateConnecting"
           data-testid="launch-private-route"
           @click="openPrivateRoute"
@@ -118,23 +119,25 @@
     </div>
 
     <div
-      v-if="privateRelay?.active && !privateRelay.connecting"
+      v-if="privateRelay?.active"
       class="px-4 pb-3 flex items-center justify-between gap-2"
     >
-      <span class="text-xs text-green-500">
-        {{ t('server.privateRouteActive', { host: privateRelay.host, port: privateRelay.port }) }}
+      <span class="text-xs" :class="privateRelay.connecting || privateError ? 'text-warning' : 'text-green-500'">
+        {{ privateRelay.connecting ? t('server.privateRoutePreparing') : t('server.privateRouteActive', { host: privateRelay.host, port: privateRelay.port }) }}
       </span>
       <v-btn
         size="x-small"
         variant="text"
         color="error"
-        :disabled="privateConnecting"
         data-testid="stop-private-route"
         @click="stopPrivateRoute"
       >
         {{ t('server.privateRouteStop') }}
       </v-btn>
     </div>
+    <p v-if="privateError && !privateRouteDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="private-route-error">
+      {{ privateError }}
+    </p>
   </SettingCard>
 
   <v-dialog v-model="linkModel" width="440">
@@ -170,7 +173,7 @@
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="privateRouteDialog" width="480" :persistent="privateConnecting">
+  <v-dialog v-model="privateRouteDialog" width="480" scrollable :persistent="privateConnecting">
     <v-card>
       <v-card-item>
         <template #prepend>
@@ -253,6 +256,7 @@ const { isLinked: isServersListLinked, link: linkServersList, unlink: unlinkServ
 const { show: showEditDialog } = useDialog('instance-server-edit')
 
 const { path } = injection(kInstance)
+const relayApi = typeof tailscaleRelay === 'undefined' ? undefined : tailscaleRelay
 const privateRouteDialog = ref(false)
 const privateHost = ref('')
 const privatePort = ref('25565')
@@ -275,56 +279,76 @@ function openPrivateRoute() {
   privateRouteDialog.value = true
 }
 
+let privateAttempt = 0
+let privateStateRevision = 0
+
 async function connectPrivateRoute() {
-  if (privateConnecting.value || !isValidPort.value) return
+  if (!relayApi || privateConnecting.value || !isValidPort.value) return
+  const attempt = ++privateAttempt
   privateConnecting.value = true
   privateAuthRequired.value = false
   privateError.value = ''
   try {
-    const relay = await tailscaleRelay.start({ host: privateHost.value.trim(), port: Number(privatePort.value) })
+    const relay = await relayApi.start({ host: privateHost.value.trim(), port: Number(privatePort.value) })
+    if (attempt !== privateAttempt) return
     privateRelay.value = relay
     privateRouteDialog.value = false
     await launch('client', { server: { host: '127.0.0.1', port: relay.localPort } })
   } catch (error) {
+    if (attempt !== privateAttempt) return
     const message = error instanceof Error ? error.message : String(error)
     if (!/connection was stopped/i.test(message)) {
       privateError.value = message
       privateRouteDialog.value = true
     }
   } finally {
-    privateConnecting.value = false
+    if (attempt === privateAttempt) privateConnecting.value = false
   }
 }
 
 async function cancelPrivateRoute() {
-  if (privateConnecting.value) {
-    await tailscaleRelay.stop().catch(() => undefined)
-  }
+  const connecting = privateConnecting.value
+  privateAttempt++
+  privateConnecting.value = false
   privateRouteDialog.value = false
   privateAuthRequired.value = false
   privateError.value = ''
+  if (connecting) await stopPrivateRoute()
 }
 
 async function stopPrivateRoute() {
-  await tailscaleRelay.stop()
-  privateRelay.value = undefined
+  const attempt = ++privateAttempt
+  privateConnecting.value = false
+  try {
+    await relayApi?.stop()
+    // The state event is authoritative; a delayed stop reply can follow a new connection.
+  } catch (error) {
+    if (attempt === privateAttempt) privateError.value = error instanceof Error ? error.message : String(error)
+  }
 }
 
-const removeAuthListener = tailscaleRelay.onAuthRequired(() => {
+function applyPrivateState(status: Awaited<ReturnType<typeof tailscaleRelay.status>>) {
+  privateRelay.value = status.active ? status : undefined
+  privateError.value = status.error ?? ''
+}
+
+const removeAuthListener = relayApi?.onAuthRequired(() => {
   privateAuthRequired.value = true
 })
-const removeStateListener = tailscaleRelay.onState((status) => {
-  privateRelay.value = status.active ? status : undefined
-  if (status.error) privateError.value = status.error
+const removeStateListener = relayApi?.onState((status) => {
+  privateStateRevision++
+  applyPrivateState(status)
 })
 onMounted(() => {
-  tailscaleRelay.status().then((status) => {
-    privateRelay.value = status.active ? status : undefined
+  const revision = privateStateRevision
+  relayApi?.status().then((status) => {
+    if (revision === privateStateRevision) applyPrivateState(status)
   }).catch(() => undefined)
 })
 onUnmounted(() => {
-  removeAuthListener()
-  removeStateListener()
+  privateAttempt++
+  removeAuthListener?.()
+  removeStateListener?.()
 })
 
 const { data: isServersListLinkedCache, mutate: mutateServersLinked } = useSWRV(

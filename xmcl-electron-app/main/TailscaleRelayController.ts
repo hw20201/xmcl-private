@@ -8,10 +8,11 @@ import { tailscaleRelayChannels, type TailscaleRelayStatus, type TailscaleRelayT
 
 const STARTUP_TIMEOUT_MS = 5 * 60 * 1000
 const STOP_TIMEOUT_MS = 2_000
+const MAX_OUTPUT_LINE = 64 * 1024
 const HOST_LABEL = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/
 
 interface RelayEvent {
-  type: 'auth_required' | 'ready' | 'error'
+  type: 'auth_required' | 'ready' | 'error' | 'connection_error'
   url?: string
   message?: string
   port?: number
@@ -35,7 +36,10 @@ interface ActiveRelay {
 export class TailscaleRelayController {
   private readonly owners = new Map<number, WebContents>()
   private active: ActiveRelay | undefined
+  private stopping: Promise<void> | undefined
+  private lastError: string | undefined
   private generation = 0
+  private disposed = false
 
   constructor(private readonly ipc: IpcMain, private readonly appDataPath: string) {
     ipc.handle(tailscaleRelayChannels.start, async ({ sender }, target: TailscaleRelayTarget) => {
@@ -61,16 +65,8 @@ export class TailscaleRelayController {
   }
 
   dispose() {
-    this.generation++
-    const active = this.active
-    if (!active) return
-    this.active = undefined
-    clearTimeout(active.timer)
-    if (!active.settled) {
-      active.settled = true
-      active.rejectReady(new Error('Private network connection was stopped.'))
-    }
-    active.child.kill()
+    this.disposed = true
+    return this.stop()
   }
 
   private assertOwner(senderId: number) {
@@ -79,13 +75,15 @@ export class TailscaleRelayController {
 
   private getStatus(): TailscaleRelayStatus {
     const active = this.active
-    if (!active) return { active: false, connecting: false }
+    const error = this.lastError ? { error: this.lastError } : {}
+    if (!active) return { active: false, connecting: false, ...error }
     return {
       active: true,
       connecting: !active.ready,
       host: active.host,
       port: active.port,
       localPort: active.localPort,
+      ...error,
     }
   }
 
@@ -109,11 +107,17 @@ export class TailscaleRelayController {
     if (!this.validHost(host)) throw new Error('Enter a valid Tailscale server host name or IP address.')
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a valid Minecraft TCP port.')
 
+    const generation = this.generation
+    // tsnet must never have two processes opening the same persistent state.
+    if (this.stopping) await this.stopping
+    if (this.disposed || generation !== this.generation) throw new Error('Private network connection was stopped.')
     const existing = this.active
     if (existing) {
       if (existing.host !== host || existing.port !== port) {
         throw new Error('Stop the active private line before connecting to a different server.')
       }
+      this.lastError = undefined
+      this.broadcast(tailscaleRelayChannels.state, this.getStatus())
       return existing.ready ? this.getStatus() : existing.readyPromise
     }
 
@@ -122,10 +126,9 @@ export class TailscaleRelayController {
       throw new Error('This XMCL build does not include the Tailscale relay helper for this platform.')
     }
 
-    const generation = this.generation
     const stateDirectory = join(this.appDataPath, 'tailscale-relay')
     await ensureDir(stateDirectory)
-    if (generation !== this.generation) throw new Error('Private network connection was stopped.')
+    if (this.disposed || generation !== this.generation) throw new Error('Private network connection was stopped.')
     const pending = this.active
     if (pending) {
       if (pending.host !== host || pending.port !== port) {
@@ -148,9 +151,7 @@ export class TailscaleRelayController {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-
-    const active = {} as ActiveRelay
-    Object.assign(active, {
+    const active: ActiveRelay = {
       child,
       host,
       port,
@@ -162,7 +163,8 @@ export class TailscaleRelayController {
       resolveReady,
       rejectReady,
       timer: setTimeout(() => this.fail(active, new Error('Tailscale connection timed out. Complete sign-in and server sharing, then try again.')), STARTUP_TIMEOUT_MS),
-    })
+    }
+    this.lastError = undefined
     this.active = active
     this.broadcast(tailscaleRelayChannels.state, this.getStatus())
 
@@ -176,34 +178,40 @@ export class TailscaleRelayController {
       const detail = code === null ? `signal ${signal ?? 'unknown'}` : `exit code ${code}`
       this.fail(active, new Error(`Tailscale relay stopped unexpectedly (${detail}).`), false)
     })
-
     return readyPromise
   }
 
   private readOutput(active: ActiveRelay, chunk: string) {
     if (this.active !== active) return
     active.output += chunk
-    if (active.output.length > 64 * 1024) active.output = active.output.slice(-64 * 1024)
     let lineEnd = active.output.indexOf('\n')
     while (lineEnd >= 0) {
+      if (lineEnd > MAX_OUTPUT_LINE) {
+        this.fail(active, new Error('Tailscale relay returned an oversized event.'))
+        return
+      }
       const line = active.output.slice(0, lineEnd).trim()
       active.output = active.output.slice(lineEnd + 1)
       if (line) this.handleEvent(active, line)
+      if (this.active !== active) return
       lineEnd = active.output.indexOf('\n')
     }
+    if (active.output.length > MAX_OUTPUT_LINE) this.fail(active, new Error('Tailscale relay returned an oversized event.'))
   }
 
   private handleEvent(active: ActiveRelay, line: string) {
     let message: RelayEvent
     try {
-      message = JSON.parse(line) as RelayEvent
+      const value: unknown = JSON.parse(line)
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return
+      message = value as RelayEvent
     } catch {
       console.warn('[XMCL Tailscale relay] Ignored malformed helper output.')
       return
     }
     if (this.active !== active) return
 
-    if (message.type === 'auth_required' && message.url) {
+    if (message.type === 'auth_required' && typeof message.url === 'string') {
       let url: URL
       try {
         url = new URL(message.url)
@@ -211,7 +219,7 @@ export class TailscaleRelayController {
         this.fail(active, new Error('Tailscale returned an invalid sign-in link.'))
         return
       }
-      if (url.protocol !== 'https:' || url.hostname !== 'login.tailscale.com') {
+      if (url.protocol !== 'https:' || url.hostname !== 'login.tailscale.com' || url.port || url.username || url.password) {
         this.fail(active, new Error('Tailscale returned an untrusted sign-in link.'))
         return
       }
@@ -226,8 +234,8 @@ export class TailscaleRelayController {
     }
 
     if (message.type === 'ready') {
-      const localPort = Number(message.port)
-      if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) {
+      const localPort = message.port
+      if (typeof localPort !== 'number' || !Number.isInteger(localPort) || localPort < 1 || localPort > 65535) {
         this.fail(active, new Error('Tailscale relay returned an invalid local port.'))
         return
       }
@@ -243,45 +251,63 @@ export class TailscaleRelayController {
       return
     }
 
-    if (message.type === 'error') {
-      this.fail(active, new Error(message.message || 'Tailscale relay failed to start.'))
+    if (message.type === 'connection_error') {
+      this.lastError = typeof message.message === 'string' && message.message ? message.message : 'Could not connect to the private server.'
+      this.broadcast(tailscaleRelayChannels.state, this.getStatus())
+    } else if (message.type === 'error') {
+      this.fail(active, new Error(typeof message.message === 'string' && message.message ? message.message : 'Tailscale relay failed to start.'))
     }
   }
 
   private fail(active: ActiveRelay, error: Error, terminate = true) {
     if (this.active !== active) return
+    this.generation++
     this.active = undefined
+    this.lastError = error.message
     clearTimeout(active.timer)
     if (!active.settled) {
       active.settled = true
       active.rejectReady(error)
     }
-    this.broadcast(tailscaleRelayChannels.state, { active: false, connecting: false, error: error.message } satisfies TailscaleRelayStatus)
-    if (terminate && active.child.exitCode === null && active.child.signalCode === null) active.child.kill()
+    this.broadcast(tailscaleRelayChannels.state, this.getStatus())
+    if (terminate) void this.terminate(active)
+  }
+
+  private terminate(active: ActiveRelay): Promise<void> {
+    const child = active.child
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return Promise.resolve()
+    const stopping = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS)
+      timer.unref()
+      child.once('exit', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+    this.stopping = stopping
+    void stopping.then(() => {
+      if (this.stopping === stopping) this.stopping = undefined
+    })
+    child.kill()
+    return stopping
   }
 
   private async stop() {
-    this.generation++
+    const generation = ++this.generation
     const active = this.active
-    if (!active) return
     this.active = undefined
-    clearTimeout(active.timer)
-    if (!active.settled) {
-      active.settled = true
-      active.rejectReady(new Error('Private network connection was stopped.'))
+    this.lastError = undefined
+    if (active) {
+      clearTimeout(active.timer)
+      if (!active.settled) {
+        active.settled = true
+        active.rejectReady(new Error('Private network connection was stopped.'))
+      }
+      await this.terminate(active)
+    } else if (this.stopping) {
+      await this.stopping
     }
-    if (active.child.exitCode === null && active.child.signalCode === null) {
-      active.child.kill()
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, STOP_TIMEOUT_MS)
-        active.child.once('exit', () => {
-          clearTimeout(timer)
-          resolve()
-        })
-      })
-      if (active.child.exitCode === null && active.child.signalCode === null) active.child.kill('SIGKILL')
-    }
-    this.broadcast(tailscaleRelayChannels.state, { active: false, connecting: false } satisfies TailscaleRelayStatus)
+    if (generation === this.generation) this.broadcast(tailscaleRelayChannels.state, this.getStatus())
   }
 
   private getExecutablePath() {

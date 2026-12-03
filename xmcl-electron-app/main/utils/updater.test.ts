@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   getFeedURL: vi.fn(), checkForUpdates: vi.fn(), downloadUpdate: vi.fn(), quitAndInstall: vi.fn(), openExternal: vi.fn(),
+  isPrivateDistribution: vi.fn(() => false),
 }))
 vi.mock('electron', () => ({ app: {}, shell: { openExternal: mocks.openExternal } }))
 vi.mock('electron-updater', () => ({
@@ -12,6 +13,10 @@ vi.mock('electron-updater', () => ({
 vi.mock('~/infra', () => ({ kGFW: Symbol('gfw') }))
 vi.mock('~/settings', () => ({ kSettings: Symbol('settings') }))
 vi.mock('./elevate', () => ({ ensureElevateExe: vi.fn() }))
+vi.mock('./privateDistribution', () => ({
+  isPrivateDistribution: mocks.isPrivateDistribution,
+  PRIVATE_RELEASES_URL: 'https://github.com/hw20201/xmcl-tailscale-relay/releases',
+}))
 import { ElectronUpdater } from './updater'
 
 const staleRelease = { name: '0.74.0', date: '', body: '', files: [], newUpdate: true, operation: 'autoupdater' }
@@ -85,5 +90,36 @@ describe('AppImage external update boundary', () => {
     expect(mocks.downloadUpdate).not.toHaveBeenCalled()
     expect(mocks.quitAndInstall).not.toHaveBeenCalled()
     expect(mocks.openExternal).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Private distribution update boundary', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.isPrivateDistribution.mockReturnValue(true)
+  })
+  afterEach(() => mocks.isPrivateDistribution.mockReturnValue(false))
+
+  it('reports complete-package manual updates without contacting the upstream feed', async () => {
+    const app = createApp('raw')
+    const result = await new ElectronUpdater(app as any).checkUpdateTask()
+    expect(result).toMatchObject({ name: app.version, newUpdate: false, files: [], operation: 'manual' })
+    expect(result.body).toContain('hw20201/xmcl-tailscale-relay/releases')
+    expect(app.fetch).not.toHaveBeenCalled()
+    expect(app.registry.get).not.toHaveBeenCalled()
+    expect(mocks.checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it.each(['autoupdater', 'asar', 'appx', 'manual'])('rejects cached %s updates before download or installation', async (operation) => {
+    const app = createApp('raw')
+    const updater = new ElectronUpdater(app as any)
+    const release = { ...staleRelease, operation }
+    await expect(updater.downloadUpdate(release)).rejects.toThrow('complete installer')
+    await expect(updater.installUpdateAndQuit(release)).rejects.toThrow('complete installer')
+    expect(mocks.downloadUpdate).not.toHaveBeenCalled()
+    expect(mocks.quitAndInstall).not.toHaveBeenCalled()
+    expect(mocks.openExternal).not.toHaveBeenCalled()
+    expect(app.fetch).not.toHaveBeenCalled()
+    expect(app.registry.get).not.toHaveBeenCalled()
   })
 })

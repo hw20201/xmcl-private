@@ -3,7 +3,7 @@ import chalk from 'chalk'
 import { createHash } from 'crypto'
 import { Configuration, Platform, build as electronBuilder } from 'electron-builder'
 import { BuildOptions, build as esbuild } from 'esbuild'
-import { execFileSync } from 'child_process'
+import { buildTailscaleRelay } from './build/tailscaleRelay'
 import { createReadStream, createWriteStream, existsSync } from 'fs'
 import { copy, emptyDir, ensureDir, ensureFile } from 'fs-extra'
 import { chmod, copyFile, readdir, stat, unlink, writeFile } from 'fs/promises'
@@ -17,45 +17,7 @@ import { config as electronBuilderConfig } from './build/electron-builder.config
 import { resolveKoffiBinary } from './build/koffi'
 import esbuildConfig from './esbuild.config'
 import { version } from './package.json'
-
-async function buildTailscaleRelay(target: { platform: NodeJS.Platform; arch: string | number }) {
-  const targetArch = typeof target.arch === 'number'
-    ? ['ia32', 'x64', 'armv7l', 'arm64', 'universal'][target.arch]
-    : target.arch
-  const goArch = targetArch === 'ia32'
-    ? '386'
-    : targetArch === 'x64'
-      ? 'amd64'
-      : targetArch === 'arm64'
-        ? 'arm64'
-        : undefined
-  if (!goArch) throw new Error(`Unsupported Tailscale relay architecture: ${targetArch}`)
-  const goOs = target.platform === 'win32'
-    ? 'windows'
-    : target.platform === 'darwin'
-      ? 'darwin'
-      : target.platform === 'linux'
-        ? 'linux'
-        : undefined
-  if (!goOs) throw new Error(`Unsupported Tailscale relay platform: ${target.platform}`)
-
-  const outputDirectory = join(__dirname, 'build', 'tailscale-relay', `${target.platform}-${targetArch}`)
-  await ensureDir(outputDirectory)
-  const output = join(outputDirectory, `xmcl-tailscale-relay${goOs === 'windows' ? '.exe' : ''}`)
-  execFileSync('go', [
-    'build',
-    '-trimpath',
-    '-buildvcs=false',
-    '-ldflags=-s -w',
-    '-o', output,
-    '.',
-  ], {
-    cwd: join(__dirname, 'sidecar', 'tailscale-relay'),
-    env: { ...process.env, CGO_ENABLED: '0', GOOS: goOs, GOARCH: goArch },
-    stdio: 'inherit',
-  })
-  return { output, platform: target.platform, arch: targetArch }
-}
+import { privateReleaseConfig, writePrivateDistribution } from './build/privateRelease'
 
 /**
  * @returns Hash string
@@ -167,11 +129,12 @@ async function start() {
     await buildMain(esbuildConfig)
     return
   }
-  const dir = !(process.env.BUILD_TARGET || (process.env.RELEASE === 'true'))
+  const privateBuild = process.env.XMCL_PRIVATE_BUILD === '1'
+  const dir = !privateBuild && !(process.env.BUILD_TARGET || (process.env.RELEASE === 'true'))
   // Create empty binding.gyp to let electron-rebuild trigger rebuild to it
   await ensureFile(resolve(__dirname, 'node_modules', 'node_datachannel', 'binding.gyp'))
   const config: Configuration = {
-    ...electronBuilderConfig,
+    ...(privateBuild ? privateReleaseConfig(electronBuilderConfig) : electronBuilderConfig),
     async beforeBuild(context) {
       const rebuildProcess = rebuild({
         buildPath: context.appDir,
@@ -210,6 +173,12 @@ async function start() {
       await copyFile(relaySource, relayDestination)
       if (targetPlatform !== 'win32') await chmod(relayDestination, 0o755)
       console.log(`  ${chalk.blue('•')} copied Tailscale relay ${chalk.blue('target')}=${targetPlatform}-${targetArch}`)
+      if (privateBuild) {
+        await writePrivateDistribution(resourcesDirectory, __dirname)
+        // Private releases ship complete packages, including Chromium notices.
+        // Never export an ASAR-only update without its matching native relay.
+        return
+      }
 
       const chromiumLicense = join(context.appOutDir, 'LICENSES.chromium.html')
       if (existsSync(chromiumLicense)) {

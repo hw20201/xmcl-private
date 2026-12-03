@@ -1,0 +1,92 @@
+name: Private relay packages
+
+on:
+  push:
+    branches: ['release/private-relay-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-relay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'hw20201/xmcl-tailscale-relay' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - run: pnpm install --frozen-lockfile --prod=false
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: pnpm lint
+      - run: pnpm check
+      - name: Relay lifecycle and update regression tests
+        run: pnpm vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts
+      - name: Go relay race regression
+        working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
+
+  package:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            label: windows-x64
+          - os: ubuntu-22.04
+            label: linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      XMCL_PRIVATE_BUILD: '1'
+      NODE_ENV: production
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      BUILD_NUMBER: ${{ github.run_number }}
+      CURSEFORGE_API_KEY: ''
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm build:renderer
+      - name: Build complete private installers and portable packages
+        run: pnpm --prefix=xmcl-electron-app build:all
+      - name: Verify bundled relay, renderer, native modules and update isolation
+        run: node scripts/verify-private-package.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-relay-${{ matrix.label }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: |
+            xmcl-electron-app/build/output/*.exe
+            xmcl-electron-app/build/output/*.zip
+            xmcl-electron-app/build/output/*.AppImage
+            xmcl-electron-app/build/output/*.deb
+            xmcl-electron-app/build/output/*.tar.xz
+            xmcl-electron-app/build/output/*.sha256
+            xmcl-electron-app/build/output/private-package-verification-*.json
