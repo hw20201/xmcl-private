@@ -174,6 +174,13 @@ async function start() {
       if (targetPlatform !== 'win32') await chmod(relayDestination, 0o755)
       console.log(`  ${chalk.blue('•')} copied Tailscale relay ${chalk.blue('target')}=${targetPlatform}-${targetArch}`)
       if (privateBuild) {
+        if (process.env.XMCL_WINDOWS_SIGNING === '1' && targetPlatform === 'win32') {
+          // The relay is added by this hook, after extraResources signing has run.
+          if (!('signIf' in context.packager) || typeof context.packager.signIf !== 'function') {
+            throw new Error('The Windows packager cannot sign the bundled relay')
+          }
+          await context.packager.signIf(relayDestination)
+        }
         await writePrivateDistribution(resourcesDirectory, __dirname)
         // Private releases ship complete packages, including Chromium notices.
         // Never export an ASAR-only update without its matching native relay.

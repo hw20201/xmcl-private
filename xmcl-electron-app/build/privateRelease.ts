@@ -12,17 +12,36 @@ export function privateReleaseConfig(base: Configuration): Configuration {
   if (targets.some(target => !['AppImage', 'deb', 'tar.xz'].includes(target))) {
     throw new Error('XMCL_PRIVATE_TARGETS supports AppImage, deb and tar.xz only')
   }
+  const signWindows = process.env.XMCL_WINDOWS_SIGNING === '1'
+  if (signWindows && (process.platform !== 'win32' || !process.env.WIN_CSC_LINK || !process.env.WIN_CSC_KEY_PASSWORD)) {
+    throw new Error('Private Windows signing requires Windows and the project signing credentials')
+  }
   return {
     ...base,
+    ...(signWindows ? { forceCodeSigning: true } : {}),
     productName: 'XMCL Tailscale',
     publish: null,
-    artifactName: 'xmcl-tailscale-${version}-${platform}-${arch}.${ext}',
-    win: { ...base.win, target: [{ target: 'nsis', arch: ['x64'] }, { target: 'zip', arch: ['x64'] }] },
+    artifactName: signWindows
+      ? 'xmcl-tailscale-${version}-${platform}-${arch}-selfsigned.${ext}'
+      : 'xmcl-tailscale-${version}-${platform}-${arch}.${ext}',
+    win: {
+      ...base.win,
+      target: [{ target: 'nsis', arch: ['x64'] }, { target: 'zip', arch: ['x64'] }],
+      ...(signWindows ? {
+        signtoolOptions: {
+          publisherName: 'hw20201 XMCL Tailscale Preview',
+          signingHashAlgorithms: ['sha256'],
+          rfc3161TimeStampServer: 'http://timestamp.digicert.com',
+        },
+      } : {}),
+    },
     nsis: {
       oneClick: false,
       perMachine: false,
       allowToChangeInstallationDirectory: true,
-      artifactName: 'xmcl-tailscale-${version}-windows-${arch}-setup.${ext}',
+      artifactName: signWindows
+        ? 'xmcl-tailscale-${version}-windows-${arch}-selfsigned-setup.${ext}'
+        : 'xmcl-tailscale-${version}-windows-${arch}-setup.${ext}',
     },
     linux: {
       ...base.linux,
