@@ -103,6 +103,11 @@ jobs:
         run: |
           set -euo pipefail
           deb=$(realpath xmcl-electron-app/build/output/*.deb)
+          # Hosted runners allow their user to write /opt for tool installation.
+          # Exercise the package's root-owned sandbox policy in a standard prefix.
+          sudo chown root:root /opt
+          sudo chmod 0755 /opt
+          stat -c '%U:%G %a %n' / /opt
           sudo apt-get install -y "$deb"
           test -f /opt/xmcl/resources/xmcl-private-build.json
           /opt/xmcl/resources/tailscale-relay/xmcl-tailscale-relay --help
