@@ -203,9 +203,30 @@
           :disabled="privateConnecting"
           data-testid="private-route-port"
         />
-        <p v-if="privateAuthRequired" class="mb-2 text-sm text-primary">
-          {{ t('server.privateRouteAuth') }}
-        </p>
+        <div v-if="privateAuthRequired" class="mb-2 flex items-center gap-2">
+          <p class="flex-grow text-sm text-primary">
+            {{ t('server.privateRouteAuth') }}
+          </p>
+          <v-btn
+            size="x-small"
+            variant="text"
+            color="primary"
+            :disabled="!privateAuthUrl"
+            data-testid="reopen-private-route-auth"
+            @click="reopenPrivateAuth"
+          >
+            {{ t('server.privateRouteReopenAuth') }}
+          </v-btn>
+          <v-btn
+            size="x-small"
+            variant="text"
+            color="error"
+            data-testid="reset-private-route-auth"
+            @click="resetPrivateDialog = true"
+          >
+            {{ t('server.privateRouteResetAuth') }}
+          </v-btn>
+        </div>
         <p v-if="privateError" class="text-sm text-error" role="alert">
           {{ privateError }}
         </p>
@@ -226,6 +247,40 @@
           @click="connectPrivateRoute"
         >
           {{ privateConnecting ? t('server.privateRouteWaiting') : t('server.privateRouteConnect') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog v-model="resetPrivateDialog" width="480">
+    <v-card>
+      <v-card-item>
+        <template #prepend>
+          <v-avatar color="error" variant="tonal">
+            <v-icon>key_off</v-icon>
+          </v-avatar>
+        </template>
+        <v-card-title class="text-base font-medium">
+          {{ t('server.privateRouteResetTitle') }}
+        </v-card-title>
+      </v-card-item>
+      <v-card-text class="pt-0 text-sm opacity-80">
+        {{ t('server.privateRouteResetHint') }}
+      </v-card-text>
+      <v-card-actions class="px-4 pb-4">
+        <v-btn variant="text" @click="resetPrivateDialog = false">
+          {{ t('shared.cancel') }}
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          color="error"
+          variant="flat"
+          rounded="pill"
+          prepend-icon="key_off"
+          data-testid="confirm-reset-private-route"
+          @click="resetPrivateIdentity"
+        >
+          {{ t('server.privateRouteResetConfirm') }}
         </v-btn>
       </v-card-actions>
     </v-card>
@@ -262,6 +317,8 @@ const privateHost = ref('')
 const privatePort = ref('25565')
 const privateConnecting = ref(false)
 const privateAuthRequired = ref(false)
+const privateAuthUrl = ref('')
+const resetPrivateDialog = ref(false)
 const privateError = ref('')
 const privateRelay = ref<Awaited<ReturnType<typeof tailscaleRelay.status>> | undefined>(undefined)
 const isValidPort = computed(() => {
@@ -312,6 +369,7 @@ async function cancelPrivateRoute() {
   privateConnecting.value = false
   privateRouteDialog.value = false
   privateAuthRequired.value = false
+  privateAuthUrl.value = ''
   privateError.value = ''
   if (connecting) await stopPrivateRoute()
 }
@@ -319,6 +377,8 @@ async function cancelPrivateRoute() {
 async function stopPrivateRoute() {
   const attempt = ++privateAttempt
   privateConnecting.value = false
+  privateAuthRequired.value = false
+  privateAuthUrl.value = ''
   try {
     await relayApi?.stop()
     // The state event is authoritative; a delayed stop reply can follow a new connection.
@@ -327,12 +387,41 @@ async function stopPrivateRoute() {
   }
 }
 
+async function reopenPrivateAuth() {
+  const opened = await relayApi?.openAuth()
+  if (!opened) {
+    privateAuthRequired.value = false
+    privateAuthUrl.value = ''
+    privateError.value = t('server.privateRouteAuthUnavailable')
+  }
+}
+
+async function resetPrivateIdentity() {
+  if (!relayApi) return
+  resetPrivateDialog.value = false
+  privateAttempt++
+  privateConnecting.value = false
+  privateAuthRequired.value = false
+  privateAuthUrl.value = ''
+  privateError.value = ''
+  try {
+    applyPrivateState(await relayApi.reset())
+  } catch (error) {
+    privateError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
 function applyPrivateState(status: Awaited<ReturnType<typeof tailscaleRelay.status>>) {
   privateRelay.value = status.active ? status : undefined
   privateError.value = status.error ?? ''
+  if (!status.active) {
+    privateAuthRequired.value = false
+    privateAuthUrl.value = ''
+  }
 }
 
-const removeAuthListener = relayApi?.onAuthRequired(() => {
+const removeAuthListener = relayApi?.onAuthRequired((url) => {
+  privateAuthUrl.value = url
   privateAuthRequired.value = true
 })
 const removeStateListener = relayApi?.onState((status) => {

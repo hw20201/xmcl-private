@@ -5,14 +5,15 @@ import { TailscaleRelayController } from './TailscaleRelayController'
 import { tailscaleRelayChannels } from '../tailscaleRelay'
 import type { IpcMain, WebContents } from 'electron'
 
-const { spawn, ensureDir, existsSync, openExternal } = vi.hoisted(() => ({
+const { spawn, ensureDir, remove, existsSync, openExternal } = vi.hoisted(() => ({
   spawn: vi.fn(),
   ensureDir: vi.fn(),
+  remove: vi.fn(),
   existsSync: vi.fn(),
   openExternal: vi.fn(),
 }))
 vi.mock('child_process', () => ({ spawn }))
-vi.mock('fs-extra', () => ({ ensureDir }))
+vi.mock('fs-extra', () => ({ ensureDir, remove }))
 vi.mock('fs', () => ({ existsSync }))
 vi.mock('electron', () => ({ app: { isPackaged: false }, shell: { openExternal } }))
 
@@ -64,6 +65,7 @@ beforeEach(() => {
     return child
   })
   ensureDir.mockResolvedValue(undefined)
+  remove.mockResolvedValue(undefined)
   existsSync.mockReturnValue(true)
   openExternal.mockResolvedValue(undefined)
   controller = new TailscaleRelayController({ handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as IpcMain, '/test/xmcl')
@@ -87,6 +89,15 @@ describe('Tailscale relay lifecycle', () => {
     await expect(second).resolves.toMatchObject(expected)
     await expect(start()).resolves.toMatchObject(expected)
     expect(spawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('spawns the helper with a parent-watching stdin pipe', async () => {
+    void start().catch(() => undefined)
+    await flush()
+    const [executable, args, options] = spawn.mock.calls[0]
+    expect(executable).toContain('xmcl-tailscale-relay')
+    expect(args).toEqual(expect.arrayContaining(['--watch-parent', '--target-host', 'server.example.ts.net', '--target-port', '25565']))
+    expect(options.stdio).toEqual(['pipe', 'pipe', 'pipe'])
   })
 
   it('waits for the previous process to exit before reusing its state directory', async () => {
@@ -170,6 +181,56 @@ describe('Tailscale relay lifecycle', () => {
     helpers[0].event({ type: 'auth_required', url: 'https://example.com/login' })
     await expect(pending).rejects.toThrow('untrusted sign-in link')
     expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens a trusted sign-in page once and lets the renderer reopen it', async () => {
+    const pending = start()
+    await flush()
+    const url = 'https://login.tailscale.com/a/abc123'
+    helpers[0].event({ type: 'auth_required', url })
+    expect(openExternal).toHaveBeenCalledTimes(1)
+    expect(openExternal).toHaveBeenLastCalledWith(url)
+    expect(send).toHaveBeenCalledWith(tailscaleRelayChannels.authRequired, url)
+    // A repeated helper event must not spam the browser window...
+    helpers[0].event({ type: 'auth_required', url })
+    expect(openExternal).toHaveBeenCalledTimes(1)
+    // ...but the renderer can reopen the same page on demand.
+    await expect(invoke(tailscaleRelayChannels.openAuth)).resolves.toBe(true)
+    expect(openExternal).toHaveBeenCalledTimes(2)
+    expect(openExternal).toHaveBeenLastCalledWith(url)
+    helpers[0].event({ type: 'ready', port: 31234 })
+    await pending
+  })
+
+  it('reports when there is no sign-in page to reopen', async () => {
+    await expect(invoke(tailscaleRelayChannels.openAuth)).resolves.toBe(false)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('clears a stale target connection error once the helper opens a connection', async () => {
+    const pending = start()
+    await flush()
+    helpers[0].event({ type: 'ready', port: 31234 })
+    await pending
+    helpers[0].event({ type: 'connection_error', message: 'Could not connect to the private server.' })
+    await expect(invoke(tailscaleRelayChannels.status)).resolves.toMatchObject({ active: true, error: 'Could not connect to the private server.' })
+    helpers[0].event({ type: 'connection_opened' })
+    await expect(invoke(tailscaleRelayChannels.status)).resolves.toMatchObject({ active: true })
+    await expect(invoke(tailscaleRelayChannels.status)).resolves.not.toHaveProperty('error')
+    expect(helpers[0].kill).not.toHaveBeenCalled()
+  })
+
+  it('resets the sign-in identity by stopping the helper and deleting its state', async () => {
+    const pending = start()
+    await flush()
+    helpers[0].event({ type: 'ready', port: 31234 })
+    await pending
+    const reset = invoke(tailscaleRelayChannels.reset)
+    await flush()
+    expect(helpers[0].kill).toHaveBeenCalled()
+    helpers[0].exit()
+    await expect(reset).resolves.toEqual({ active: false, connecting: false })
+    expect(remove).toHaveBeenCalledWith('/test/xmcl/tailscale-relay')
   })
 
   it('does not restart after disposal', async () => {

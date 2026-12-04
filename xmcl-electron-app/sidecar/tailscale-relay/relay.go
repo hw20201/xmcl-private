@@ -108,6 +108,9 @@ func proxy(ctx context.Context, dial relayDialer, local net.Conn, target string,
 		}
 		return
 	}
+	// A later successful connection clears any earlier failure shown by the
+	// launcher; without this event the last error would remain on screen.
+	report(event{Type: "connection_opened"})
 	if err := bridge(ctx, local, remote); err != nil && ctx.Err() == nil {
 		// Underlying errors can contain private addresses or authentication
 		// details; connection events deliberately expose only a safe summary.

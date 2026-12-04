@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+)
 
 func TestValidTargetHost(t *testing.T) {
 	tests := []struct {
@@ -29,5 +34,64 @@ func TestValidTargetHost(t *testing.T) {
 				t.Fatalf("validTargetHost(%q) = %v, want %v", test.host, got, test.want)
 			}
 		})
+	}
+}
+
+func TestAuthURLFromLog(t *testing.T) {
+	tests := []struct {
+		name    string
+		message string
+		want    string
+		ok      bool
+	}{
+		{
+			name:    "trusted login url",
+			message: "To authenticate, visit: https://login.tailscale.com/a/abc123",
+			want:    "https://login.tailscale.com/a/abc123",
+			ok:      true,
+		},
+		{
+			name:    "untrusted host",
+			message: "visit https://login.tailscale.com.example.org/a/abc123",
+			ok:      false,
+		},
+		{
+			name:    "plain http",
+			message: "visit http://login.tailscale.com/a/abc123",
+			ok:      false,
+		},
+		{
+			name:    "no url",
+			message: "state is running",
+			ok:      false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, ok := authURLFromLog(test.message)
+			if ok != test.ok || (ok && got != test.want) {
+				t.Fatalf("authURLFromLog(%q) = (%q, %v), want (%q, %v)", test.message, got, ok, test.want, test.ok)
+			}
+		})
+	}
+}
+
+func TestWatchParentCancelsOnEOF(t *testing.T) {
+	reader, writer := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	watchParent(reader, cancel)
+	select {
+	case <-ctx.Done():
+		t.Fatal("watchParent canceled before stdin reached EOF")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("watchParent did not cancel after stdin reached EOF")
 	}
 }

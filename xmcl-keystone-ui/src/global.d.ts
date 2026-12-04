@@ -51,6 +51,15 @@ declare const tailscaleRelay: {
     error?: string
   }>
   stop(): Promise<void>
+  openAuth(): Promise<boolean>
+  reset(): Promise<{
+    active: boolean
+    connecting: boolean
+    host?: string
+    port?: number
+    localPort?: number
+    error?: string
+  }>
   status(): Promise<{
     active: boolean
     connecting: boolean

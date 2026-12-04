@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { isIP } from 'net'
-import { ensureDir } from 'fs-extra'
+import { ensureDir, remove } from 'fs-extra'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { app, shell, type IpcMain, type WebContents } from 'electron'
@@ -12,7 +12,7 @@ const MAX_OUTPUT_LINE = 64 * 1024
 const HOST_LABEL = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/
 
 interface RelayEvent {
-  type: 'auth_required' | 'ready' | 'error' | 'connection_error'
+  type: 'auth_required' | 'ready' | 'error' | 'connection_error' | 'connection_opened'
   url?: string
   message?: string
   port?: number
@@ -26,6 +26,7 @@ interface ActiveRelay {
   ready: boolean
   settled: boolean
   authOpened: boolean
+  authUrl?: string
   output: string
   timer: NodeJS.Timeout
   readyPromise: Promise<TailscaleRelayStatus>
@@ -53,6 +54,14 @@ export class TailscaleRelayController {
     ipc.handle(tailscaleRelayChannels.status, ({ sender }) => {
       this.assertOwner(sender.id)
       return this.getStatus()
+    })
+    ipc.handle(tailscaleRelayChannels.openAuth, async ({ sender }) => {
+      this.assertOwner(sender.id)
+      return this.openAuth()
+    })
+    ipc.handle(tailscaleRelayChannels.reset, async ({ sender }) => {
+      this.assertOwner(sender.id)
+      return this.reset()
     })
   }
 
@@ -147,9 +156,13 @@ export class TailscaleRelayController {
       '--target-host', host,
       '--target-port', String(port),
       '--state-dir', stateDirectory,
+      // The helper exits when this launcher closes stdin. A crashed or
+      // force-killed launcher closes the pipe, so no orphan keeps the tsnet
+      // state directory locked for the next connection.
+      '--watch-parent',
     ], {
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     })
     const active: ActiveRelay = {
       child,
@@ -223,7 +236,8 @@ export class TailscaleRelayController {
         this.fail(active, new Error('Tailscale returned an untrusted sign-in link.'))
         return
       }
-      this.broadcast(tailscaleRelayChannels.authRequired, url.toString())
+      active.authUrl = url.toString()
+      this.broadcast(tailscaleRelayChannels.authRequired, active.authUrl)
       if (!active.authOpened) {
         active.authOpened = true
         void shell.openExternal(url.toString()).catch((error: unknown) => {
@@ -251,7 +265,12 @@ export class TailscaleRelayController {
       return
     }
 
-    if (message.type === 'connection_error') {
+    if (message.type === 'connection_opened') {
+      if (this.lastError !== undefined) {
+        this.lastError = undefined
+        this.broadcast(tailscaleRelayChannels.state, this.getStatus())
+      }
+    } else if (message.type === 'connection_error') {
       this.lastError = typeof message.message === 'string' && message.message ? message.message : 'Could not connect to the private server.'
       this.broadcast(tailscaleRelayChannels.state, this.getStatus())
     } else if (message.type === 'error') {
@@ -290,6 +309,24 @@ export class TailscaleRelayController {
     })
     child.kill()
     return stopping
+  }
+
+  private async openAuth(): Promise<boolean> {
+    const url = this.active?.authUrl
+    if (!url) return false
+    try {
+      await shell.openExternal(url)
+      return true
+    } catch (error) {
+      console.warn('[XMCL Tailscale relay] Could not open sign-in page:', error)
+      return false
+    }
+  }
+
+  private async reset(): Promise<TailscaleRelayStatus> {
+    await this.stop()
+    await remove(join(this.appDataPath, 'tailscale-relay'))
+    return this.getStatus()
   }
 
   private async stop() {

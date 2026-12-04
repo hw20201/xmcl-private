@@ -156,9 +156,10 @@ func TestProxyReleasesDialTimerWhileForwarding(t *testing.T) {
 		observedContext <- ctx
 		return remote, nil
 	}
+	var events []event
 	done := make(chan error, 1)
 	go func() {
-		proxy(ctx, dial, local, "unused", noConnectionEvents(t))
+		proxy(ctx, dial, local, "unused", func(value event) { events = append(events, value) })
 		done <- nil
 	}()
 	var dialContext context.Context
@@ -201,6 +202,9 @@ func TestProxyReleasesDialTimerWhileForwarding(t *testing.T) {
 	cancel()
 	if err := waitResult(t, done); err != nil {
 		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Type != "connection_opened" {
+		t.Fatalf("successful dial events = %+v, want one connection_opened", events)
 	}
 }
 
@@ -263,8 +267,8 @@ func TestProxyCopyFailureReportsOnceWithoutExposingCause(t *testing.T) {
 	var values []event
 	dial := func(context.Context, string, string) (net.Conn, error) { return remote, nil }
 	proxy(context.Background(), dial, local, "unused", func(value event) { values = append(values, value) })
-	if len(values) != 1 || values[0].Type != "connection_error" || strings.Contains(values[0].Message, failure.Error()) {
-		t.Fatalf("copy events = %+v, want one sanitized connection_error", values)
+	if len(values) != 2 || values[0].Type != "connection_opened" || values[1].Type != "connection_error" || strings.Contains(values[1].Message, failure.Error()) {
+		t.Fatalf("copy events = %+v, want connection_opened then one sanitized connection_error", values)
 	}
 	assertPeerClosed(t, client)
 	assertPeerClosed(t, server)

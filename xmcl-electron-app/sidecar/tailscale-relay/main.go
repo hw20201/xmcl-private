@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -27,10 +28,41 @@ type event struct {
 
 var (
 	outputMu      sync.Mutex
+	authMu        sync.Mutex
+	lastAuthURL   string
 	domainLabel   = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 	tailscaleIPv4 = mustParseCIDR("100.64.0.0/10")
 	tailscaleIPv6 = mustParseCIDR("fd7a:115c:a1e0::/48")
 )
+
+// authURLFromLog extracts a trusted Tailscale sign-in URL from a tsnet log
+// line. Anything that is not an https login.tailscale.com URL is ignored.
+func authURLFromLog(message string) (string, bool) {
+	const marker = "https://login.tailscale.com/"
+	index := strings.Index(message, marker)
+	if index < 0 {
+		return "", false
+	}
+	fields := strings.Fields(message[index:])
+	if len(fields) == 0 {
+		return "", false
+	}
+	parsed, err := url.Parse(fields[0])
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() != "login.tailscale.com" || parsed.Port() != "" || parsed.User != nil {
+		return "", false
+	}
+	return parsed.String(), true
+}
+
+// watchParent makes the helper exit when the launcher closes its stdin pipe.
+// A crashed or force-killed launcher closes the pipe, so the relay cannot be
+// left orphaned holding the shared tsnet state directory.
+func watchParent(reader io.Reader, cancel context.CancelFunc) {
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		cancel()
+	}()
+}
 
 func mustParseCIDR(cidr string) *net.IPNet {
 	_, network, err := net.ParseCIDR(cidr)
@@ -89,23 +121,21 @@ func run(ctx context.Context, host string, port int, stateDir string) error {
 	defer listener.Close()
 	localPort := listener.Addr().(*net.TCPAddr).Port
 
-	var authOnce sync.Once
 	node := &tsnet.Server{
 		Hostname: "xmcl-relay",
 		Dir:      stateDir,
 		UserLogf: func(format string, args ...any) {
-			message := fmt.Sprintf(format, args...)
-			const marker = "https://login.tailscale.com/"
-			index := strings.Index(message, marker)
-			if index < 0 {
+			authURL, ok := authURLFromLog(fmt.Sprintf(format, args...))
+			if !ok {
 				return
 			}
-			authURL := strings.Fields(message[index:])[0]
-			parsed, parseErr := url.Parse(authURL)
-			if parseErr != nil || parsed.Scheme != "https" || parsed.Hostname() != "login.tailscale.com" {
-				return
+			authMu.Lock()
+			changed := authURL != lastAuthURL
+			lastAuthURL = authURL
+			authMu.Unlock()
+			if changed {
+				emit(event{Type: "auth_required", URL: authURL})
 			}
-			authOnce.Do(func() { emit(event{Type: "auth_required", URL: parsed.String()}) })
 		},
 	}
 	if err := node.Start(); err != nil {
@@ -131,13 +161,18 @@ func main() {
 	var host string
 	var stateDir string
 	var port int
+	var watchParentStdin bool
 	flag.StringVar(&host, "target-host", "", "single Tailscale/Minecraft target host")
 	flag.IntVar(&port, "target-port", 25565, "single Minecraft target TCP port")
 	flag.StringVar(&stateDir, "state-dir", "", "persistent per-user Tailscale state directory")
+	flag.BoolVar(&watchParentStdin, "watch-parent", false, "exit when the parent process closes stdin")
 	flag.Parse()
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if watchParentStdin {
+		watchParent(os.Stdin, cancel)
+	}
 	if err := run(ctx, host, port, stateDir); err != nil && !errors.Is(err, context.Canceled) {
 		emit(event{Type: "error", Message: err.Error()})
 		os.Exit(1)

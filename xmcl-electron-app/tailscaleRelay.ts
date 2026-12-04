@@ -4,6 +4,8 @@ export const tailscaleRelayChannels = {
   status: 'tailscale-relay:status',
   authRequired: 'tailscale-relay:auth-required',
   state: 'tailscale-relay:state',
+  openAuth: 'tailscale-relay:open-auth',
+  reset: 'tailscale-relay:reset',
 } as const
 
 export interface TailscaleRelayTarget {

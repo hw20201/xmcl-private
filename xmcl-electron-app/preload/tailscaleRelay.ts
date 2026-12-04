@@ -6,6 +6,8 @@ const tailscaleRelay = {
     ipcRenderer.invoke(tailscaleRelayChannels.start, target) as Promise<TailscaleRelayStatus>,
   stop: () => ipcRenderer.invoke(tailscaleRelayChannels.stop) as Promise<void>,
   status: () => ipcRenderer.invoke(tailscaleRelayChannels.status) as Promise<TailscaleRelayStatus>,
+  openAuth: () => ipcRenderer.invoke(tailscaleRelayChannels.openAuth) as Promise<boolean>,
+  reset: () => ipcRenderer.invoke(tailscaleRelayChannels.reset) as Promise<TailscaleRelayStatus>,
   onAuthRequired(listener: (url: string) => void) {
     const handler = (_event: Electron.IpcRendererEvent, url: string) => listener(url)
     ipcRenderer.on(tailscaleRelayChannels.authRequired, handler)
