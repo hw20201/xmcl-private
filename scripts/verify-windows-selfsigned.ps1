@@ -8,6 +8,54 @@ $public = Join-Path $root 'xmcl-electron-app/build/certificates/windows-preview.
 $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($public)
 $expected = $certificate.Thumbprint
 $sha256 = $certificate.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+$certificateNotBefore = $certificate.NotBefore.ToUniversalTime().ToString('o')
+function Invoke-VerificationProcess([string]$executable, [string[]]$arguments, [string]$scope, [int]$timeoutSeconds = 90, [hashtable]$environment = @{}) {
+  Write-Host "$([DateTime]::UtcNow.ToString('o')) begin: $scope"
+  $info = [System.Diagnostics.ProcessStartInfo]::new()
+  $info.FileName = $executable
+  $info.UseShellExecute = $false
+  $info.CreateNoWindow = $true
+  $info.RedirectStandardOutput = $true
+  $info.RedirectStandardError = $true
+  foreach ($argument in $arguments) { $info.ArgumentList.Add($argument) }
+  foreach ($key in $environment.Keys) { $info.Environment[$key] = $environment[$key] }
+  $process = [System.Diagnostics.Process]::new()
+  $process.StartInfo = $info
+  try {
+    if (!$process.Start()) { throw "Could not start verification: $scope" }
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    if (!$process.WaitForExit($timeoutSeconds * 1000)) {
+      $process.Kill($true)
+      throw "Verification timed out after ${timeoutSeconds}s: $scope"
+    }
+    if (![System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($stdout, $stderr), 5000)) {
+      throw "Verification output did not close: $scope"
+    }
+    $text = $stdout.GetAwaiter().GetResult()
+    $errors = $stderr.GetAwaiter().GetResult()
+    if ($process.ExitCode -ne 0) { throw "Verification process failed: $scope ($($process.ExitCode)) $errors $text" }
+    Write-Host "$([DateTime]::UtcNow.ToString('o')) complete: $scope"
+    return $text
+  } finally {
+    $process.Dispose()
+  }
+}
+function Get-ProjectSignature([string]$file, [string]$scope) {
+  # Isolate native WinVerifyTrust so a blocked chain lookup cannot stall the job indefinitely.
+  $probe = @'
+$ErrorActionPreference = 'Stop'
+$signature = Get-AuthenticodeSignature -LiteralPath $env:XMCL_SIGNATURE_PROBE_FILE
+[ordered]@{
+  Status = [string]$signature.Status
+  SignerCertificate = if ($signature.SignerCertificate) { @{ Thumbprint = $signature.SignerCertificate.Thumbprint } } else { $null }
+  TimeStamperCertificate = if ($signature.TimeStamperCertificate) { @{ Subject = $signature.TimeStamperCertificate.Subject } } else { $null }
+} | ConvertTo-Json -Depth 4 -Compress
+'@
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+  $text = Invoke-VerificationProcess (Get-Command pwsh).Source @('-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) "Authenticode/$scope" 90 @{ XMCL_SIGNATURE_PROBE_FILE = $file }
+  return ($text | ConvertFrom-Json)
+}
 if ($sha256 -ne $env:XMCL_WINDOWS_CERT_SHA256) { throw 'The public certificate fingerprint changed.' }
 $installer = @(Get-ChildItem $output -Filter '*-selfsigned-setup.exe')
 $zip = @(Get-ChildItem $output -Filter '*-selfsigned.zip')
@@ -18,14 +66,14 @@ if (!$signtool) { throw 'Windows SDK signtool.exe is required for Authenticode v
 $records = [System.Collections.Generic.List[object]]::new()
 function Confirm-ProjectSignature([string]$file, [string]$scope) {
   if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing signed file: $scope" }
-  $signature = Get-AuthenticodeSignature -LiteralPath $file
+  $signature = Get-ProjectSignature $file $scope
   if (!$signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $expected) {
     throw "The signature publisher does not match the pinned project identity: $scope"
   }
   if (!$signature.TimeStamperCertificate) { throw "Missing trusted timestamp: $scope" }
   if ($signature.Status -ne 'Valid') { throw "Authenticode failed after runner-only trust setup: $scope ($($signature.Status))" }
-  & $signtool.FullName verify /pa /all /tw /v $file
-  if ($LASTEXITCODE -ne 0) { throw "signtool rejected the signed file: $scope" }
+  $verification = Invoke-VerificationProcess $signtool.FullName @('verify', '/pa', '/all', '/tw', '/v', $file) "signtool/$scope"
+  Write-Host $verification
   $records.Add([ordered]@{
     scope = $scope
     name = [IO.Path]::GetFileName($file)
@@ -36,9 +84,9 @@ function Confirm-ProjectSignature([string]$file, [string]$scope) {
     timestampSubject = $signature.TimeStamperCertificate.Subject
   })
 }
-$trustPath = "Cert:/CurrentUser/Root/$expected"
-if (Test-Path $trustPath) { throw 'Refuse to change an existing trusted certificate.' }
-$beforeTrust = Get-AuthenticodeSignature -LiteralPath $installer[0].FullName
+$trustPath = "Cert:/LocalMachine/Root/$expected"
+if ((Test-Path $trustPath) -or (Test-Path "Cert:/CurrentUser/Root/$expected")) { throw 'Refuse to change an existing trusted certificate.' }
+$beforeTrust = Get-ProjectSignature $installer[0].FullName 'before-temporary-trust'
 if (!$beforeTrust.SignerCertificate -or $beforeTrust.SignerCertificate.Thumbprint -ne $expected) {
   throw 'The installer has no matching Authenticode signature.'
 }
@@ -48,19 +96,32 @@ $installed = Join-Path $env:RUNNER_TEMP 'xmcl-selfsigned-install'
 foreach ($directory in @($zipDirectory, $installed)) {
   if (Test-Path $directory) { throw "Refuse to replace an existing validation directory: $directory" }
 }
-$trustAdded = $false
 try {
-  # This affects only the ephemeral CI runner. No user-machine trust is changed.
-  Import-Certificate -FilePath $public -CertStoreLocation Cert:/CurrentUser/Root | Out-Null
-  $trustAdded = $true
+  # Machine-root import avoids the CurrentUser protected-root confirmation dialog.
+  # This trust exists only on the disposable CI runner and is removed in finally.
+  $import = Invoke-VerificationProcess 'certutil.exe' @('-f', '-addstore', 'Root', $public) 'temporary-runner-machine-trust/import'
+  Write-Host $import
+  if (!(Test-Path $trustPath)) { throw 'The temporary runner trust was not installed.' }
   Confirm-ProjectSignature $installer[0].FullName 'installer'
   Confirm-ProjectSignature (Join-Path $unpacked 'XMCL Tailscale.exe') 'unpacked/app'
   Confirm-ProjectSignature (Join-Path $unpacked 'resources/tailscale-relay/xmcl-tailscale-relay.exe') 'unpacked/relay'
+  Write-Host "$([DateTime]::UtcNow.ToString('o')) begin: portable ZIP extraction"
   Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $zipDirectory
+  Write-Host "$([DateTime]::UtcNow.ToString('o')) complete: portable ZIP extraction"
   Confirm-ProjectSignature (Join-Path $zipDirectory 'XMCL Tailscale.exe') 'portable/app'
   Confirm-ProjectSignature (Join-Path $zipDirectory 'resources/tailscale-relay/xmcl-tailscale-relay.exe') 'portable/relay'
-  $process = Start-Process -FilePath $installer[0].FullName -ArgumentList @('/S', "/D=$installed") -Wait -PassThru
-  if ($process.ExitCode -ne 0) { throw "NSIS installation failed: $($process.ExitCode)" }
+  Write-Host "$([DateTime]::UtcNow.ToString('o')) begin: NSIS installation"
+  $process = Start-Process -FilePath $installer[0].FullName -ArgumentList @('/S', "/D=$installed") -PassThru
+  try {
+    if (!$process.WaitForExit(180000)) {
+      $process.Kill($true)
+      throw 'NSIS installation timed out after 180s.'
+    }
+    if ($process.ExitCode -ne 0) { throw "NSIS installation failed: $($process.ExitCode)" }
+  } finally {
+    $process.Dispose()
+  }
+  Write-Host "$([DateTime]::UtcNow.ToString('o')) complete: NSIS installation"
   $marker = Get-Content -LiteralPath (Join-Path $installed 'resources/xmcl-private-build.json') -Raw | ConvertFrom-Json
   $revision = (git -C $root rev-parse HEAD).Trim()
   if ($LASTEXITCODE -ne 0 -or $marker.revision -ne $revision -or $marker.updates -ne 'manual-complete-package-only') {
@@ -83,18 +144,19 @@ try {
   $code = [BitConverter]::ToInt32($bytes, $sections + 20)
   $bytes[$code + 16] = $bytes[$code + 16] -bxor 1
   [IO.File]::WriteAllBytes($tampered, $bytes)
-  $tamperedSignature = Get-AuthenticodeSignature -LiteralPath $tampered
+  $tamperedSignature = Get-ProjectSignature $tampered 'tampered/relay'
   if ($tamperedSignature.Status -ne 'HashMismatch') { throw 'The tampered executable was not rejected as HashMismatch.' }
 } finally {
-  if ($trustAdded) {
+  if (Test-Path $trustPath) {
     $trusted = Get-Item -LiteralPath $trustPath
     if ($trusted.Thumbprint -ne $expected) { throw 'Refuse to remove a different trust-store entry.' }
-    Remove-Item -LiteralPath $trustPath
+    $cleanup = Invoke-VerificationProcess 'certutil.exe' @('-f', '-delstore', 'Root', $expected) 'temporary-runner-machine-trust/remove'
+    Write-Host $cleanup
   }
   $certificate.Dispose()
 }
 if (Test-Path $trustPath) { throw 'Runner-only test trust was not removed.' }
-$afterTrust = Get-AuthenticodeSignature -LiteralPath $installer[0].FullName
+$afterTrust = Get-ProjectSignature $installer[0].FullName 'after-temporary-trust-cleanup'
 if ($afterTrust.Status -eq 'Valid') { throw 'The self-signed preview unexpectedly remained trusted.' }
 Copy-Item -LiteralPath $public -Destination (Join-Path $output 'XMCL-Tailscale-Preview-SelfSigned.cer')
 $report = [ordered]@{
@@ -104,7 +166,8 @@ $report = [ordered]@{
   subject = 'CN=hw20201 XMCL Tailscale Preview'
   certificateSha256 = $sha256
   certificateThumbprint = $expected
-  certificateNotBefore = (Get-AuthenticodeSignature -LiteralPath $installer[0].FullName).SignerCertificate.NotBefore.ToUniversalTime().ToString('o')
+  certificateNotBefore = $certificateNotBefore
+  temporaryTrustStore = 'LocalMachine/Root (ephemeral Windows runner only)'
   trustBeforeTest = [string]$beforeTrust.Status
   trustAfterCleanup = [string]$afterTrust.Status
   temporaryRunnerTrustRemoved = $true

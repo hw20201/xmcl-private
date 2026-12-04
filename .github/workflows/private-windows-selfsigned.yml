@@ -70,12 +70,14 @@ jobs:
           XMCL_WINDOWS_PFX_PASSWORD: ${{ secrets.XMCL_WINDOWS_PFX_PASSWORD }}
         run: ./scripts/prepare-windows-signing.ps1
       - name: Build signed complete Windows packages
+        id: package
         env:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.XMCL_WINDOWS_PFX_PASSWORD }}
         run: pnpm --prefix=xmcl-electron-app build:all
       - name: Verify packaged renderer, native modules and relay
         run: node scripts/verify-private-package.mjs
       - name: Verify Authenticode, timestamps, installed files and tamper rejection
+        timeout-minutes: 10
         shell: pwsh
         run: ./scripts/verify-windows-selfsigned.ps1
       - name: Remove ephemeral private signing material
@@ -90,6 +92,7 @@ jobs:
             Remove-Item -LiteralPath $resolved -Recurse -Force
           }
       - uses: actions/upload-artifact@v4
+        if: always() && steps.package.conclusion == 'success'
         with:
           name: private-windows-selfsigned-x64
           if-no-files-found: error
