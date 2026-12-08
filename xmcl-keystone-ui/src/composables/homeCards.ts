@@ -187,6 +187,50 @@ export interface FocusCardMeta {
   hidden?: boolean
 }
 
+/** Resolve old IPv6 preference keys using known canonical cards, never by parsing old keys. */
+export function resolveHomeCardPreferences<T extends FocusCardMeta>(
+  cards: Array<Pick<CardDescriptor, 'id' | 'type'>>,
+  states: Record<string, T>,
+  order: string[],
+): { states: Record<string, T>; order: string[] } {
+  const canonicalIds = new Set(cards.map(card => card.id))
+  const aliases = new Map<string, string | undefined>()
+  for (const card of cards) {
+    if (card.type !== CardType.Server) continue
+    const address = getParam(card.id)
+    const server = address ? parseServerAddress(address) : undefined
+    if (!server || !server.host.includes(':') || formatServerAddress(server) !== address) continue
+    const legacyAddress = server.port && server.port !== 25565 ? `${server.host}:${server.port}` : server.host
+    const legacyId = `${CardType.Server}@${legacyAddress}`
+    if (canonicalIds.has(legacyId)) continue
+    // Two known servers can share an ambiguous old unbracketed key. Do not
+    // assign that preference to either destination without an exact match.
+    aliases.set(legacyId, aliases.has(legacyId) && aliases.get(legacyId) !== card.id ? undefined : card.id)
+  }
+
+  const resolvedStates = { ...states }
+  for (const [legacyId, canonicalId] of aliases) {
+    if (canonicalId && !Object.prototype.hasOwnProperty.call(states, canonicalId) &&
+      Object.prototype.hasOwnProperty.call(states, legacyId)) {
+      resolvedStates[canonicalId] = states[legacyId]
+    }
+  }
+
+  const exactOrder = new Set(order.filter(id => canonicalIds.has(id)))
+  const restored = new Set<string>()
+  const resolvedOrder: string[] = []
+  for (const id of order) {
+    const canonicalId = aliases.get(id)
+    if (!canonicalId) {
+      resolvedOrder.push(id)
+    } else if (!exactOrder.has(canonicalId) && !restored.has(canonicalId)) {
+      resolvedOrder.push(canonicalId)
+      restored.add(canonicalId)
+    }
+  }
+  return { states: resolvedStates, order: resolvedOrder }
+}
+
 export const useHomeFocusCards = createSharedComposable(() => {
   const { t } = useI18n()
   const { allCards, serverCards, worldCards } = useAllCards()
@@ -196,8 +240,13 @@ export const useHomeFocusCards = createSharedComposable(() => {
   const ORDER_KEY = 'homeFocusCardsOrder'
   const cardStates = useLocalStorage<Record<string, Record<string, FocusCardMeta>>>(STORE_KEY, {}, { deep: false, writeDefaults: false })
   const cardOrders = useLocalStorage<Record<string, string[]>>(ORDER_KEY, {}, { deep: false, writeDefaults: false })
-  const cardState = computed(() => cardStates.value[instancePath.value] ?? {})
-  const cardOrder = computed(() => cardOrders.value[instancePath.value] ?? [])
+  const preferences = computed(() => resolveHomeCardPreferences(
+    allCards.value,
+    cardStates.value[instancePath.value] ?? {},
+    cardOrders.value[instancePath.value] ?? [],
+  ))
+  const cardState = computed(() => preferences.value.states)
+  const cardOrder = computed(() => preferences.value.order)
 
   const DEFAULT_HIDDEN_TYPES = new Set<CardType>([CardType.World, CardType.Server])
 

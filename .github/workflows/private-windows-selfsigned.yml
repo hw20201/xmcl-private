@@ -33,7 +33,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
       - name: Launcher lifecycle and server address regressions
-        run: pnpm exec vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts
+        run: pnpm exec vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts xmcl-keystone-ui/src/composables/homeCards.test.ts
       - name: Go relay race regression
         working-directory: xmcl-electron-app/sidecar/tailscale-relay
         run: go test -race -count=1 ./...
