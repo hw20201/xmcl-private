@@ -160,7 +160,7 @@ import { useMinecraftProtocol } from '../composables/protocol'
 import { useServerStatus } from '../composables/serverStatus'
 import { useService } from '../composables/service'
 import { injection } from '../util/inject'
-import { InstanceServerInfoServiceKey, InstanceServiceKey } from '@xmcl/runtime-api'
+import { InstanceServerInfoServiceKey, InstanceServiceKey, parseServerAddress } from '@xmcl/runtime-api'
 import { ref, computed, watch } from 'vue'
 
 /**
@@ -207,7 +207,7 @@ watch(isShown, (shown) => {
   if (!shown) return
   const p = params.value
   if (p?.server) {
-    const parsed = parseIp(p.server.ip)
+    const parsed = parseServerAddress(p.server.ip) ?? { host: '' }
     serverHost.value = parsed.host
     serverPort.value = parsed.port
     serverName.value = p.server.name || ''
@@ -279,16 +279,6 @@ function onCancel() {
   hide()
 }
 
-function parseIp(ip: string): { host: string; port?: number } {
-  if (!ip) return { host: '' }
-  const v6 = /^\[([^\]]+)\](?::(\d+))?$/.exec(ip)
-  if (v6) return { host: v6[1], port: v6[2] ? Number(v6[2]) : undefined }
-  const idx = ip.lastIndexOf(':')
-  if (idx >= 0 && /^\d+$/.test(ip.slice(idx + 1))) {
-    return { host: ip.slice(0, idx), port: Number(ip.slice(idx + 1)) }
-  }
-  return { host: ip }
-}
 </script>
 
 <style scoped>

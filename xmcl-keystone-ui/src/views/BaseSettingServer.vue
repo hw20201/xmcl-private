@@ -98,7 +98,7 @@
           variant="text"
           color="primary"
           prepend-icon="lan"
-          :disabled="privateConnecting"
+          :disabled="privateConnecting || privateResetting"
           :loading="privateConnecting"
           data-testid="launch-private-route"
           @click="openPrivateRoute"
@@ -173,7 +173,7 @@
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="privateRouteDialog" width="480" scrollable :persistent="privateConnecting">
+  <v-dialog v-model="privateRouteDialog" width="480" scrollable :persistent="privateConnecting || privateResetting">
     <v-card>
       <v-card-item>
         <template #prepend>
@@ -190,7 +190,7 @@
         <v-text-field
           v-model="privateHost"
           :label="t('server.privateRouteHost')"
-          :disabled="privateConnecting"
+          :disabled="privateConnecting || privateResetting"
           autocomplete="off"
           data-testid="private-route-host"
         />
@@ -200,7 +200,7 @@
           min="1"
           max="65535"
           :label="t('server.port')"
-          :disabled="privateConnecting"
+          :disabled="privateConnecting || privateResetting"
           data-testid="private-route-port"
         />
         <div v-if="privateAuthRequired" class="mb-2 flex items-center gap-2">
@@ -232,7 +232,7 @@
         </p>
       </v-card-text>
       <v-card-actions class="px-4 pb-4">
-        <v-btn variant="text" @click="cancelPrivateRoute">
+        <v-btn variant="text" :disabled="privateResetting" @click="cancelPrivateRoute">
           {{ privateConnecting ? t('shared.cancel') : t('shared.close') }}
         </v-btn>
         <v-spacer />
@@ -242,7 +242,7 @@
           rounded="pill"
           prepend-icon="lan"
           :loading="privateConnecting"
-          :disabled="!privateHost.trim() || !isValidPort"
+          :disabled="!privateHost.trim() || !isValidPort || privateConnecting || privateResetting"
           data-testid="connect-private-route"
           @click="connectPrivateRoute"
         >
@@ -299,7 +299,7 @@ import { kInstanceLaunch } from '@/composables/instanceLaunch'
 import { kInstanceServerInfo } from '@/composables/instanceServerInfo'
 import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
-import { InstanceServerInfoServiceKey, InstanceServiceKey, ServerInfoWithStatus } from '@xmcl/runtime-api'
+import { InstanceServerInfoServiceKey, InstanceServiceKey, parseServerAddress, ServerInfoWithStatus } from '@xmcl/runtime-api'
 import useSWRV from 'swrv'
 
 const { t } = useI18n()
@@ -319,6 +319,7 @@ const privateConnecting = ref(false)
 const privateAuthRequired = ref(false)
 const privateAuthUrl = ref('')
 const resetPrivateDialog = ref(false)
+const privateResetting = ref(false)
 const privateError = ref('')
 const privateRelay = ref<Awaited<ReturnType<typeof tailscaleRelay.status>> | undefined>(undefined)
 const isValidPort = computed(() => {
@@ -327,12 +328,14 @@ const isValidPort = computed(() => {
 })
 
 function openPrivateRoute() {
-  const server = instance.value?.server
-  if (!server?.host || privateConnecting.value) return
+  const pending = privateRelay.value?.connecting ? privateRelay.value : undefined
+  const server = pending ?? instance.value?.server
+  if (!server?.host || privateConnecting.value || privateResetting.value) return
   privateHost.value = server.host
   privatePort.value = String(server.port ?? 25565)
-  privateAuthRequired.value = false
-  privateError.value = ''
+  privateAuthUrl.value = pending?.authUrl ?? ''
+  privateAuthRequired.value = !!privateAuthUrl.value
+  privateError.value = pending?.error ?? ''
   privateRouteDialog.value = true
 }
 
@@ -340,7 +343,7 @@ let privateAttempt = 0
 let privateStateRevision = 0
 
 async function connectPrivateRoute() {
-  if (!relayApi || privateConnecting.value || !isValidPort.value) return
+  if (!relayApi || privateConnecting.value || privateResetting.value || !isValidPort.value) return
   const attempt = ++privateAttempt
   privateConnecting.value = true
   privateAuthRequired.value = false
@@ -397,33 +400,37 @@ async function reopenPrivateAuth() {
 }
 
 async function resetPrivateIdentity() {
-  if (!relayApi) return
+  if (!relayApi || privateResetting.value) return
   resetPrivateDialog.value = false
-  privateAttempt++
+  const attempt = ++privateAttempt
+  const revision = privateStateRevision
+  privateResetting.value = true
   privateConnecting.value = false
   privateAuthRequired.value = false
   privateAuthUrl.value = ''
   privateError.value = ''
   try {
-    applyPrivateState(await relayApi.reset())
+    const status = await relayApi.reset()
+    if (attempt === privateAttempt && revision === privateStateRevision) applyPrivateState(status)
   } catch (error) {
-    privateError.value = error instanceof Error ? error.message : String(error)
+    if (attempt === privateAttempt) privateError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    privateResetting.value = false
   }
 }
 
 function applyPrivateState(status: Awaited<ReturnType<typeof tailscaleRelay.status>>) {
   privateRelay.value = status.active ? status : undefined
   privateError.value = status.error ?? ''
-  if (!status.active) {
-    privateAuthRequired.value = false
-    privateAuthUrl.value = ''
+  privateAuthUrl.value = status.active && status.connecting ? status.authUrl ?? '' : ''
+  privateAuthRequired.value = !!privateAuthUrl.value
+  if (privateAuthRequired.value) {
+    privateHost.value = status.host ?? ''
+    privatePort.value = String(status.port ?? 25565)
+    privateRouteDialog.value = true
   }
 }
 
-const removeAuthListener = relayApi?.onAuthRequired((url) => {
-  privateAuthUrl.value = url
-  privateAuthRequired.value = true
-})
 const removeStateListener = relayApi?.onState((status) => {
   privateStateRevision++
   applyPrivateState(status)
@@ -436,7 +443,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   privateAttempt++
-  removeAuthListener?.()
   removeStateListener?.()
 })
 
@@ -481,7 +487,7 @@ function onItemRefreshed() {
 function isRowPinned(s: ServerInfoWithStatus) {
   const pin = instance.value?.server
   if (!pin) return false
-  const parsed = parseIp(s.ip)
+  const parsed = parseServerAddress(s.ip) ?? { host: '' }
   if (parsed.host !== pin.host) return false
   if ((parsed.port ?? 25565) !== (pin.port ?? 25565)) return false
   if (pin.name !== undefined && s.name && pin.name !== s.name) return false
@@ -494,7 +500,7 @@ async function togglePin(s: ServerInfoWithStatus) {
     await editInstance({ instancePath: instance.value.path, server: null })
     return
   }
-  const parsed = parseIp(s.ip)
+  const parsed = parseServerAddress(s.ip) ?? { host: '' }
   if (!parsed.host) return
   await editInstance({
     instancePath: instance.value.path,
@@ -522,7 +528,7 @@ function onEdit(s: ServerInfoWithStatus) {
 
 async function onRemove(s: ServerInfoWithStatus, index: number) {
   if (!instance.value) return
-  const parsed = parseIp(s.ip)
+  const parsed = parseServerAddress(s.ip) ?? { host: '' }
   if (parsed.host && isRowPinned(s)) {
     await editInstance({ instancePath: instance.value.path, server: null })
   }
@@ -550,16 +556,5 @@ async function bindAsUpstream() {
 async function unbindUpstream() {
   if (!instance.value) return
   await editInstance({ instancePath: instance.value.path, upstream: undefined })
-}
-
-function parseIp(ip: string): { host: string; port?: number } {
-  if (!ip) return { host: '' }
-  const v6 = /^\[([^\]]+)\](?::(\d+))?$/.exec(ip)
-  if (v6) return { host: v6[1], port: v6[2] ? Number(v6[2]) : undefined }
-  const idx = ip.lastIndexOf(':')
-  if (idx >= 0 && /^\d+$/.test(ip.slice(idx + 1))) {
-    return { host: ip.slice(0, idx), port: Number(ip.slice(idx + 1)) }
-  }
-  return { host: ip }
 }
 </script>

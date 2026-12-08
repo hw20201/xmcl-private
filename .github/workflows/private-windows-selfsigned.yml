@@ -2,7 +2,7 @@ name: Private Windows self-signed preview
 
 on:
   push:
-    branches: ['signing/windows-selfsigned-*']
+    branches: ['signing/windows-selfsigned-*', 'fix/tailscale-launcher-review-*']
   workflow_dispatch:
 
 permissions:
@@ -25,10 +25,18 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
       - run: pnpm install --frozen-lockfile --prod=false
       - run: pnpm lint
       - run: pnpm check
-      - run: pnpm exec vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts
+      - name: Launcher lifecycle and server address regressions
+        run: pnpm exec vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts
+      - name: Go relay race regression
+        working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
 
   windows:
     needs: validate
@@ -92,7 +100,7 @@ jobs:
             Remove-Item -LiteralPath $resolved -Recurse -Force
           }
       - uses: actions/upload-artifact@v4
-        if: always() && steps.package.conclusion == 'success'
+        if: success()
         with:
           name: private-windows-selfsigned-x64
           if-no-files-found: error
@@ -103,3 +111,11 @@ jobs:
             xmcl-electron-app/build/output/*verification*.json
             xmcl-electron-app/build/output/*.cer
             xmcl-electron-app/build/output/SHA256SUMS
+      - name: Upload failed verification diagnostics
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: private-windows-selfsigned-diagnostics
+          if-no-files-found: ignore
+          retention-days: 14
+          path: xmcl-electron-app/build/output/*verification*.json

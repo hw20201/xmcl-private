@@ -19,5 +19,6 @@ export interface TailscaleRelayStatus {
   host?: string
   port?: number
   localPort?: number
+  authUrl?: string
   error?: string
 }

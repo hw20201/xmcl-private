@@ -38,6 +38,7 @@ export class TailscaleRelayController {
   private readonly owners = new Map<number, WebContents>()
   private active: ActiveRelay | undefined
   private stopping: Promise<void> | undefined
+  private resetting: Promise<TailscaleRelayStatus> | undefined
   private lastError: string | undefined
   private generation = 0
   private disposed = false
@@ -92,6 +93,7 @@ export class TailscaleRelayController {
       host: active.host,
       port: active.port,
       localPort: active.localPort,
+      ...(!active.ready && active.authUrl ? { authUrl: active.authUrl } : {}),
       ...error,
     }
   }
@@ -110,6 +112,11 @@ export class TailscaleRelayController {
     }
   }
 
+  private assertCanStart(generation: number) {
+    if (this.disposed || generation !== this.generation) throw new Error('Private network connection was stopped.')
+    if (this.resetting) throw new Error('Private network identity is being reset. Try connecting again when it finishes.')
+  }
+
   private async start(target: TailscaleRelayTarget): Promise<TailscaleRelayStatus> {
     const host = typeof target?.host === 'string' ? target.host.trim() : ''
     const port = Number(target?.port)
@@ -117,9 +124,10 @@ export class TailscaleRelayController {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a valid Minecraft TCP port.')
 
     const generation = this.generation
+    this.assertCanStart(generation)
     // tsnet must never have two processes opening the same persistent state.
     if (this.stopping) await this.stopping
-    if (this.disposed || generation !== this.generation) throw new Error('Private network connection was stopped.')
+    this.assertCanStart(generation)
     const existing = this.active
     if (existing) {
       if (existing.host !== host || existing.port !== port) {
@@ -137,7 +145,7 @@ export class TailscaleRelayController {
 
     const stateDirectory = join(this.appDataPath, 'tailscale-relay')
     await ensureDir(stateDirectory)
-    if (this.disposed || generation !== this.generation) throw new Error('Private network connection was stopped.')
+    this.assertCanStart(generation)
     const pending = this.active
     if (pending) {
       if (pending.host !== host || pending.port !== port) {
@@ -225,6 +233,7 @@ export class TailscaleRelayController {
     if (this.active !== active) return
 
     if (message.type === 'auth_required' && typeof message.url === 'string') {
+      if (active.ready) return
       let url: URL
       try {
         url = new URL(message.url)
@@ -238,6 +247,7 @@ export class TailscaleRelayController {
       }
       active.authUrl = url.toString()
       this.broadcast(tailscaleRelayChannels.authRequired, active.authUrl)
+      this.broadcast(tailscaleRelayChannels.state, this.getStatus())
       if (!active.authOpened) {
         active.authOpened = true
         void shell.openExternal(url.toString()).catch((error: unknown) => {
@@ -255,6 +265,7 @@ export class TailscaleRelayController {
       }
       active.localPort = localPort
       active.ready = true
+      active.authUrl = undefined
       clearTimeout(active.timer)
       const status = this.getStatus()
       this.broadcast(tailscaleRelayChannels.state, status)
@@ -282,6 +293,7 @@ export class TailscaleRelayController {
     if (this.active !== active) return
     this.generation++
     this.active = undefined
+    active.authUrl = undefined
     this.lastError = error.message
     clearTimeout(active.timer)
     if (!active.settled) {
@@ -312,7 +324,8 @@ export class TailscaleRelayController {
   }
 
   private async openAuth(): Promise<boolean> {
-    const url = this.active?.authUrl
+    const active = this.active
+    const url = active?.ready ? undefined : active?.authUrl
     if (!url) return false
     try {
       await shell.openExternal(url)
@@ -323,10 +336,20 @@ export class TailscaleRelayController {
     }
   }
 
-  private async reset(): Promise<TailscaleRelayStatus> {
-    await this.stop()
-    await remove(join(this.appDataPath, 'tailscale-relay'))
-    return this.getStatus()
+  private reset(): Promise<TailscaleRelayStatus> {
+    if (this.resetting) return this.resetting
+    // Install the barrier before stopping, and share it until deletion finishes.
+    const resetting = Promise.resolve().then(async () => {
+      try {
+        await this.stop()
+        await remove(join(this.appDataPath, 'tailscale-relay'))
+        return this.getStatus()
+      } finally {
+        this.resetting = undefined
+      }
+    })
+    this.resetting = resetting
+    return resetting
   }
 
   private async stop() {
@@ -335,6 +358,7 @@ export class TailscaleRelayController {
     this.active = undefined
     this.lastError = undefined
     if (active) {
+      active.authUrl = undefined
       clearTimeout(active.timer)
       if (!active.settled) {
         active.settled = true

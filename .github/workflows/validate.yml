@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - feat/tailscale-launcher-bridge
     paths:
       - 'xmcl-runtime/**'
       - 'xmcl-runtime-api/**'

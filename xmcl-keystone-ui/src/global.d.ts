@@ -48,6 +48,7 @@ declare const tailscaleRelay: {
     host?: string
     port?: number
     localPort?: number
+    authUrl?: string
     error?: string
   }>
   stop(): Promise<void>
@@ -58,6 +59,7 @@ declare const tailscaleRelay: {
     host?: string
     port?: number
     localPort?: number
+    authUrl?: string
     error?: string
   }>
   status(): Promise<{
@@ -66,6 +68,7 @@ declare const tailscaleRelay: {
     host?: string
     port?: number
     localPort?: number
+    authUrl?: string
     error?: string
   }>
   onAuthRequired(listener: (url: string) => void): () => void
@@ -75,6 +78,7 @@ declare const tailscaleRelay: {
     host?: string
     port?: number
     localPort?: number
+    authUrl?: string
     error?: string
   }) => void): () => void
 }

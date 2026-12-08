@@ -47,8 +47,10 @@ export function parseServerAddress(input: string): { host: string; port?: number
     const port = v6[2] ? Number(v6[2]) : undefined
     return { host: v6[1], port: Number.isFinite(port!) ? port : undefined }
   }
-  const idx = trimmed.lastIndexOf(':')
-  if (idx >= 0 && /^\d+$/.test(trimmed.slice(idx + 1))) {
+  // Only a single colon can separate an unbracketed host and port. A bare
+  // IPv6 address keeps its final numeric segment as part of the host.
+  const idx = trimmed.indexOf(':')
+  if (idx >= 0 && idx === trimmed.lastIndexOf(':') && /^\d+$/.test(trimmed.slice(idx + 1))) {
     return { host: trimmed.slice(0, idx), port: Number(trimmed.slice(idx + 1)) }
   }
   return { host: trimmed }
@@ -56,10 +58,16 @@ export function parseServerAddress(input: string): { host: string; port?: number
 
 /**
  * Format a `{ host, port? }` pair back into a `host[:port]` string.
+ * IPv6 literals use one pair of brackets, including at the default port.
  */
 export function formatServerAddress(server: { host: string; port?: number }): string {
-  if (!server.port || server.port === 25565) return server.host
-  return `${server.host}:${server.port}`
+  if (!server.host) return ''
+  const host = server.host.startsWith('[') && server.host.endsWith(']')
+    ? server.host.slice(1, -1)
+    : server.host
+  const address = host.includes(':') ? `[${host}]` : host
+  if (!server.port || server.port === 25565) return address
+  return `${address}:${server.port}`
 }
 
 export interface AddInstanceServerOptions {
