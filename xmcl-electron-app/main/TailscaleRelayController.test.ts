@@ -21,9 +21,16 @@ class Helper extends EventEmitter {
   pid = 1234
   stdout = new PassThrough()
   stderr = new PassThrough()
+  stdin = new PassThrough()
+  stdinChunks: Buffer[] = []
   exitCode: number | null = null
   signalCode: NodeJS.Signals | null = null
   kill = vi.fn((_signal?: NodeJS.Signals) => true)
+
+  constructor() {
+    super()
+    this.stdin.on('data', (chunk: Buffer) => this.stdinChunks.push(Buffer.from(chunk)))
+  }
 
   event(value: unknown) {
     this.stdout.write(JSON.stringify(value) + '\n')
@@ -44,8 +51,8 @@ let send: ReturnType<typeof vi.fn>
 function invoke(channel: string, ...args: unknown[]) {
   return Promise.resolve(handlers.get(channel)!({ sender: { id: 1 } }, ...args))
 }
-function start(host = 'server.example.ts.net') {
-  const pending = invoke(tailscaleRelayChannels.start, { host, port: 25565 })
+function start(host = 'server.example.ts.net', authKey?: string) {
+  const pending = invoke(tailscaleRelayChannels.start, { host, port: 25565, ...(authKey ? { authKey } : {}) })
   void pending.catch(() => undefined)
   return pending
 }
@@ -98,6 +105,38 @@ describe('Tailscale relay lifecycle', () => {
     expect(executable).toContain('xmcl-tailscale-relay')
     expect(args).toEqual(expect.arrayContaining(['--watch-parent', '--target-host', 'server.example.ts.net', '--target-port', '25565']))
     expect(options.stdio).toEqual(['pipe', 'pipe', 'pipe'])
+  })
+
+  it('sends a one-time auth key over stdin, never as an argument or status field', async () => {
+    const key = 'tskey-auth-test-only'
+    const pending = start('server.example.ts.net', key)
+    await flush()
+    const [, args] = spawn.mock.calls[0]
+    expect(args).toContain('--auth-key-stdin')
+    expect(args).not.toContain(key)
+    expect(helpers[0].stdinChunks.length).toBe(1)
+    expect(Buffer.concat(helpers[0].stdinChunks).toString()).toBe(`${key}\n`)
+    helpers[0].event({ type: 'ready', port: 31234 })
+    await expect(pending).resolves.not.toHaveProperty('authKey')
+    await expect(invoke(tailscaleRelayChannels.status)).resolves.not.toHaveProperty('authKey')
+  })
+
+  it('rejects malformed and oversized auth keys before spawning the helper', async () => {
+    await expect(start('server.example.ts.net', 'key with whitespace')).rejects.toThrow('Enter a valid one-time Tailscale auth key.')
+    await expect(start('server.example.ts.net', 'x'.repeat(4097))).rejects.toThrow('Enter a valid one-time Tailscale auth key.')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('does not fall back to browser login when key enrollment requests authentication', async () => {
+    const pending = start('server.example.ts.net', 'tskey-auth-test-only')
+    await flush()
+    helpers[0].event({ type: 'auth_required', url: 'https://login.tailscale.com/a/test' })
+    await expect(pending).rejects.toThrow('Tailscale could not enroll with the supplied one-time auth key.')
+    expect(openExternal).not.toHaveBeenCalled()
+    await expect(invoke(tailscaleRelayChannels.status)).resolves.toMatchObject({
+      active: false,
+      error: 'Tailscale could not enroll with the supplied one-time auth key.',
+    })
   })
 
   it('waits for the previous process to exit before reusing its state directory', async () => {

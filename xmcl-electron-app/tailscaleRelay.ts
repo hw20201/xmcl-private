@@ -11,6 +11,8 @@ export const tailscaleRelayChannels = {
 export interface TailscaleRelayTarget {
   host: string
   port: number
+  /** A one-time Tailscale auth key. It is never included in relay status. */
+  authKey?: string
 }
 
 export interface TailscaleRelayStatus {

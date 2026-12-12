@@ -11,9 +11,16 @@ Minecraft Java -> 127.0.0.1:<allocated port> -> XMCL relay -> tailnet server
 ```
 
 The remote Minecraft server must already be reachable through Tailscale. Browser
-sign-in, device approval when enabled, and permission to reach the server are
-still required. This is a TCP bridge, not a public game tunnel or a UDP voice-chat
-proxy.
+sign-in and permission to reach the server are still required unless the user
+provides a one-time Tailscale auth key during enrollment. The key is sent over the
+launcher-to-helper stdin pipe, is not stored by XMCL, and is used only when the
+local tsnet identity is first created; an existing identity is reused and ignores
+a newly supplied key. A key does not bypass access to Tailscale's coordination
+services. The device is enrolled under the identity that created the key, so
+issue a separate one-off key per device and restrict that identity's network
+policy to only the resources those devices should reach. Device approval when
+enabled and permission to reach the server are still required. This is a TCP
+bridge, not a public game tunnel or a UDP voice-chat proxy.
 
 ## Launcher integration
 

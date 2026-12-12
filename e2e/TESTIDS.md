@@ -6,7 +6,7 @@ This file is the contract between the launcher UI in `xmcl-keystone-ui/` and the
 
 If the anchor you need is not here, add a `data-testid="…"` attribute to the corresponding Vue component, then re-run `pnpm gen:testids`.
 
-**Total anchors:** 335 (in 335 Vue files)
+**Total anchors:** 339 (in 335 Vue files)
 
 | Test ID | Defined in |
 |---|---|
@@ -129,7 +129,8 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `command-palette-instance-duplicate` | [`xmcl-keystone-ui/src/views/AppCommandPalette.vue#L191`](../xmcl-keystone-ui/src/views/AppCommandPalette.vue#L191) |
 | `command-palette-instance-launch` | [`xmcl-keystone-ui/src/views/AppCommandPalette.vue#L176`](../xmcl-keystone-ui/src/views/AppCommandPalette.vue#L176) |
 | `command-palette-instance-select` | [`xmcl-keystone-ui/src/views/AppCommandPalette.vue#L161`](../xmcl-keystone-ui/src/views/AppCommandPalette.vue#L161) |
-| `connect-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L225`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L225) |
+| `confirm-reset-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L290`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L290) |
+| `connect-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L256`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L256) |
 | `create-backup-btn` | [`xmcl-keystone-ui/src/views/SettingBackup.vue#L18`](../xmcl-keystone-ui/src/views/SettingBackup.vue#L18) |
 | `create-instance` | [`xmcl-keystone-ui/src/views/AppSideBarInstances.vue#L46`](../xmcl-keystone-ui/src/views/AppSideBarInstances.vue#L46) |
 | `custom-css-editor-textarea` | [`xmcl-keystone-ui/src/components/CustomCssEditor.vue#L26`](../xmcl-keystone-ui/src/components/CustomCssEditor.vue#L26) |
@@ -270,6 +271,7 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `p2p-login-provider-google` | [`xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L108`](../xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L108) |
 | `p2p-login-provider-microsoft` | [`xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L62`](../xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L62) |
 | `p2p-login-provider-modrinth` | [`xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L85`](../xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L85) |
+| `private-route-auth-key` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L214`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L214) |
 | `private-route-error` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L138`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L138) |
 | `private-route-host` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L195`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L195) |
 | `private-route-port` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L204`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L204) |
@@ -281,6 +283,8 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `remote-server-reconcile` | [`xmcl-keystone-ui/src/views/BaseSettingServerRemote.vue#L9`](../xmcl-keystone-ui/src/views/BaseSettingServerRemote.vue#L9) |
 | `remote-server-save` | [`xmcl-keystone-ui/src/views/BaseSettingServerRemote.vue#L116`](../xmcl-keystone-ui/src/views/BaseSettingServerRemote.vue#L116) |
 | `remote-server-test` | [`xmcl-keystone-ui/src/views/BaseSettingServerRemote.vue#L126`](../xmcl-keystone-ui/src/views/BaseSettingServerRemote.vue#L126) |
+| `reopen-private-route-auth` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L225`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L225) |
+| `reset-private-route-auth` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L234`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L234) |
 | `resource-pack-drag-handle` | [`xmcl-keystone-ui/src/views/ResourcePackItem.vue#L24`](../xmcl-keystone-ui/src/views/ResourcePackItem.vue#L24) |
 | `resource-pack-item` | [`xmcl-keystone-ui/src/views/ResourcePackItem.vue#L3`](../xmcl-keystone-ui/src/views/ResourcePackItem.vue#L3) |
 | `restore-backup-btn` | [`xmcl-keystone-ui/src/views/SettingBackup.vue#L43`](../xmcl-keystone-ui/src/views/SettingBackup.vue#L43) |

@@ -25,6 +25,7 @@ interface ActiveRelay {
   localPort?: number
   ready: boolean
   settled: boolean
+  authKeyProvided: boolean
   authOpened: boolean
   authUrl?: string
   output: string
@@ -120,6 +121,9 @@ export class TailscaleRelayController {
   private async start(target: TailscaleRelayTarget): Promise<TailscaleRelayStatus> {
     const host = typeof target?.host === 'string' ? target.host.trim() : ''
     const port = Number(target?.port)
+    let authKey = typeof target?.authKey === 'string' ? target.authKey.trim() : ''
+    if (target && Object.prototype.hasOwnProperty.call(target, 'authKey')) delete target.authKey
+    if (authKey.length > 4096 || /\s/u.test(authKey) || authKey.includes(String.fromCharCode(0))) throw new Error('Enter a valid one-time Tailscale auth key.')
     if (!this.validHost(host)) throw new Error('Enter a valid Tailscale server host name or IP address.')
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a valid Minecraft TCP port.')
 
@@ -130,6 +134,7 @@ export class TailscaleRelayController {
     this.assertCanStart(generation)
     const existing = this.active
     if (existing) {
+      if (authKey) throw new Error('Stop the active private line before using a one-time auth key.')
       if (existing.host !== host || existing.port !== port) {
         throw new Error('Stop the active private line before connecting to a different server.')
       }
@@ -148,6 +153,7 @@ export class TailscaleRelayController {
     this.assertCanStart(generation)
     const pending = this.active
     if (pending) {
+      if (authKey) throw new Error('Stop the active private line before using a one-time auth key.')
       if (pending.host !== host || pending.port !== port) {
         throw new Error('Stop the active private line before connecting to a different server.')
       }
@@ -168,6 +174,7 @@ export class TailscaleRelayController {
       // force-killed launcher closes the pipe, so no orphan keeps the tsnet
       // state directory locked for the next connection.
       '--watch-parent',
+      ...(authKey ? ['--auth-key-stdin'] : []),
     ], {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -178,6 +185,7 @@ export class TailscaleRelayController {
       port,
       ready: false,
       settled: false,
+      authKeyProvided: Boolean(authKey),
       authOpened: false,
       output: '',
       readyPromise,
@@ -192,7 +200,21 @@ export class TailscaleRelayController {
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => this.readOutput(active, chunk))
     child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (chunk: string) => console.warn('[XMCL Tailscale relay]', chunk.trim()))
+    child.stderr?.on('data', (chunk: string) => {
+      if (active.authKeyProvided) console.warn('[XMCL Tailscale relay] Helper diagnostic suppressed during key enrollment.')
+      else console.warn('[XMCL Tailscale relay]', chunk.trim())
+    })
+    child.stdin?.on('error', (error) => this.fail(active, new Error(`Could not send Tailscale auth key to relay: ${error.message}`)))
+    if (authKey) {
+      const keyBuffer = Buffer.from(`${authKey}\n`)
+      authKey = ''
+      if (!child.stdin) {
+        keyBuffer.fill(0)
+        this.fail(active, new Error('The Tailscale relay does not accept auth keys.'))
+      } else {
+        child.stdin.write(keyBuffer, () => keyBuffer.fill(0))
+      }
+    }
     child.once('error', (error) => this.fail(active, new Error(`Could not start Tailscale relay: ${error.message}`)))
     child.once('exit', (code, signal) => {
       if (this.active !== active) return
@@ -234,6 +256,10 @@ export class TailscaleRelayController {
 
     if (message.type === 'auth_required' && typeof message.url === 'string') {
       if (active.ready) return
+      if (active.authKeyProvided) {
+        this.fail(active, new Error('Tailscale could not enroll with the supplied one-time auth key.'))
+        return
+      }
       let url: URL
       try {
         url = new URL(message.url)

@@ -203,6 +203,16 @@
           :disabled="privateConnecting || privateResetting"
           data-testid="private-route-port"
         />
+        <v-text-field
+          v-model="privateAuthKey"
+          type="password"
+          :label="t('server.privateRouteAuthKey')"
+          :hint="t('server.privateRouteAuthKeyHint')"
+          persistent-hint
+          :disabled="privateConnecting || privateResetting"
+          autocomplete="new-password"
+          data-testid="private-route-auth-key"
+        />
         <div v-if="privateAuthRequired" class="mb-2 flex items-center gap-2">
           <p class="flex-grow text-sm text-primary">
             {{ t('server.privateRouteAuth') }}
@@ -301,6 +311,7 @@ import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
 import { InstanceServerInfoServiceKey, InstanceServiceKey, parseServerAddress, ServerInfoWithStatus } from '@xmcl/runtime-api'
 import useSWRV from 'swrv'
+import { watch } from 'vue'
 
 const { t } = useI18n()
 const { instance } = injection(kInstance)
@@ -315,6 +326,10 @@ const relayApi = typeof tailscaleRelay === 'undefined' ? undefined : tailscaleRe
 const privateRouteDialog = ref(false)
 const privateHost = ref('')
 const privatePort = ref('25565')
+const privateAuthKey = ref('')
+watch(privateRouteDialog, (open) => {
+  if (!open) privateAuthKey.value = ''
+})
 const privateConnecting = ref(false)
 const privateAuthRequired = ref(false)
 const privateAuthUrl = ref('')
@@ -333,6 +348,7 @@ function openPrivateRoute() {
   if (!server?.host || privateConnecting.value || privateResetting.value) return
   privateHost.value = server.host
   privatePort.value = String(server.port ?? 25565)
+  privateAuthKey.value = ''
   privateAuthUrl.value = pending?.authUrl ?? ''
   privateAuthRequired.value = !!privateAuthUrl.value
   privateError.value = pending?.error ?? ''
@@ -349,8 +365,17 @@ async function connectPrivateRoute() {
   privateAuthRequired.value = false
   privateError.value = ''
   try {
-    const relay = await relayApi.start({ host: privateHost.value.trim(), port: Number(privatePort.value) })
+    let authKey = privateAuthKey.value.trim()
+    privateAuthKey.value = ''
+    const pendingRelay = relayApi.start({
+      host: privateHost.value.trim(),
+      port: Number(privatePort.value),
+      ...(authKey ? { authKey } : {}),
+    })
+    authKey = ''
+    const relay = await pendingRelay
     if (attempt !== privateAttempt) return
+    privateAuthKey.value = ''
     privateRelay.value = relay
     privateRouteDialog.value = false
     await launch('client', { server: { host: '127.0.0.1', port: relay.localPort } })
@@ -362,7 +387,10 @@ async function connectPrivateRoute() {
       privateRouteDialog.value = true
     }
   } finally {
-    if (attempt === privateAttempt) privateConnecting.value = false
+    if (attempt === privateAttempt) {
+      privateAuthKey.value = ''
+      privateConnecting.value = false
+    }
   }
 }
 
@@ -370,6 +398,7 @@ async function cancelPrivateRoute() {
   const connecting = privateConnecting.value
   privateAttempt++
   privateConnecting.value = false
+  privateAuthKey.value = ''
   privateRouteDialog.value = false
   privateAuthRequired.value = false
   privateAuthUrl.value = ''
@@ -443,6 +472,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   privateAttempt++
+  privateAuthKey.value = ''
   removeStateListener?.()
 })
 

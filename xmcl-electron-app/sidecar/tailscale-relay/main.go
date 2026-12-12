@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,7 +98,35 @@ func validTargetHost(host string) bool {
 	return true
 }
 
-func run(ctx context.Context, host string, port int, stateDir string) error {
+func readAuthKey(reader *bufio.Reader) (string, error) {
+	line, err := reader.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		return "", errors.New("auth key is invalid")
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read auth key: %w", err)
+	}
+	key := string(line)
+	if strings.HasSuffix(key, "\n") {
+		key = strings.TrimSuffix(key, "\n")
+		key = strings.TrimSuffix(key, "\r")
+	}
+	if key == "" {
+		return "", errors.New("auth key is empty")
+	}
+	if len(key) > 4096 || strings.ContainsAny(key, " \t\r\n\x00") {
+		return "", errors.New("auth key is invalid")
+	}
+	return key, nil
+}
+
+func run(ctx context.Context, host string, port int, stateDir string, authKey *string) error {
+	keyProvided := authKey != nil && *authKey != ""
+	key := ""
+	if authKey != nil {
+		key = *authKey
+		*authKey = ""
+	}
 	if !validTargetHost(host) {
 		return errors.New("invalid target host")
 	}
@@ -124,6 +153,7 @@ func run(ctx context.Context, host string, port int, stateDir string) error {
 	node := &tsnet.Server{
 		Hostname: "xmcl-relay",
 		Dir:      stateDir,
+		AuthKey:  key,
 		UserLogf: func(format string, args ...any) {
 			authURL, ok := authURLFromLog(fmt.Sprintf(format, args...))
 			if !ok {
@@ -138,7 +168,12 @@ func run(ctx context.Context, host string, port int, stateDir string) error {
 			}
 		},
 	}
+	key = ""
+	defer func() { node.AuthKey = "" }()
 	if err := node.Start(); err != nil {
+		if keyProvided {
+			return errors.New("could not start Tailscale enrollment")
+		}
 		return fmt.Errorf("start Tailscale node: %w", err)
 	}
 	defer node.Close()
@@ -146,8 +181,12 @@ func run(ctx context.Context, host string, port int, stateDir string) error {
 	stopListening := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stopListening()
 	if _, err := node.Up(ctx); err != nil {
+		if keyProvided {
+			return errors.New("Tailscale enrollment failed")
+		}
 		return fmt.Errorf("connect to Tailscale: %w", err)
 	}
+	node.AuthKey = ""
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -162,18 +201,30 @@ func main() {
 	var stateDir string
 	var port int
 	var watchParentStdin bool
+	var authKeyStdin bool
 	flag.StringVar(&host, "target-host", "", "single Tailscale/Minecraft target host")
 	flag.IntVar(&port, "target-port", 25565, "single Minecraft target TCP port")
 	flag.StringVar(&stateDir, "state-dir", "", "persistent per-user Tailscale state directory")
 	flag.BoolVar(&watchParentStdin, "watch-parent", false, "exit when the parent process closes stdin")
+	flag.BoolVar(&authKeyStdin, "auth-key-stdin", false, "read a one-time Tailscale auth key from stdin")
 	flag.Parse()
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if watchParentStdin {
-		watchParent(os.Stdin, cancel)
+	stdin := bufio.NewReader(os.Stdin)
+	var authKey string
+	if authKeyStdin {
+		key, err := readAuthKey(stdin)
+		if err != nil {
+			emit(event{Type: "error", Message: err.Error()})
+			os.Exit(1)
+		}
+		authKey = key
 	}
-	if err := run(ctx, host, port, stateDir); err != nil && !errors.Is(err, context.Canceled) {
+	if watchParentStdin {
+		watchParent(stdin, cancel)
+	}
+	if err := run(ctx, host, port, stateDir, &authKey); err != nil && !errors.Is(err, context.Canceled) {
 		emit(event{Type: "error", Message: err.Error()})
 		os.Exit(1)
 	}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,6 +73,36 @@ func TestAuthURLFromLog(t *testing.T) {
 			got, ok := authURLFromLog(test.message)
 			if ok != test.ok || (ok && got != test.want) {
 				t.Fatalf("authURLFromLog(%q) = (%q, %v), want (%q, %v)", test.message, got, ok, test.want, test.ok)
+			}
+		})
+	}
+}
+
+func TestReadAuthKey(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{name: "newline terminated", input: "tskey-auth-example\n", want: "tskey-auth-example"},
+		{name: "CRLF terminated", input: "tskey-auth-example\r\n", want: "tskey-auth-example"},
+		{name: "final line without newline", input: "tskey-auth-example", want: "tskey-auth-example"},
+		{name: "empty", input: "\n", wantErr: true},
+		{name: "leading whitespace", input: " tskey-auth-example\n", wantErr: true},
+		{name: "trailing whitespace", input: "tskey-auth-example \n", wantErr: true},
+		{name: "embedded whitespace", input: "tskey-auth bad\n", wantErr: true},
+		{name: "embedded NUL", input: "tskey-auth\x00example\n", wantErr: true},
+		{name: "oversized", input: strings.Repeat("a", 4097), wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := readAuthKey(bufio.NewReader(strings.NewReader(test.input)))
+			if (err != nil) != test.wantErr {
+				t.Fatalf("readAuthKey() error = %v, wantErr %v", err, test.wantErr)
+			}
+			if got != test.want {
+				t.Fatalf("readAuthKey() = %q, want %q", got, test.want)
 			}
 		})
 	}
