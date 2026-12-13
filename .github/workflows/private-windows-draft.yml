@@ -1,0 +1,135 @@
+name: Private Windows draft package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-windows-draft
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'hw20201/xmcl-private' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm check
+      - run: pnpm --dir packages/server check
+      - run: pnpm lint
+      - name: Launcher, server and relay regressions
+        run: pnpm exec vitest run packages/server/src xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts xmcl-keystone-ui/src/composables/homeCards.test.ts
+      - name: Go relay race regression
+        working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
+
+  windows:
+    needs: validate
+    runs-on: windows-2022
+    timeout-minutes: 45
+    # Environment credentials are restricted to main; binary assets go ONLY to
+    # an unpublished draft, never to public Actions artifacts or a published release.
+    environment: private-windows-build
+    permissions:
+      contents: write
+    env:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=4096
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      GOMAXPROCS: '2'
+      GOFLAGS: -p=2
+      XMCL_PRIVATE_BUILD: '1'
+      XMCL_WINDOWS_SIGNING: '1'
+      XMCL_WINDOWS_CERT_SHA256: ${{ vars.XMCL_WINDOWS_CERT_SHA256 }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CURSEFORGE_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - name: Check PowerShell syntax
+        shell: pwsh
+        run: |
+          foreach ($path in @('scripts/prepare-windows-signing.ps1', 'scripts/verify-windows-selfsigned.ps1')) {
+            $tokens = $null; $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count) { $parseErrors | Format-List; throw "PowerShell syntax failed: $path" }
+          }
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm build:renderer
+      - name: Prepare protected project signing identity
+        shell: pwsh
+        env:
+          XMCL_WINDOWS_PFX_BASE64: ${{ secrets.XMCL_WINDOWS_PFX_BASE64 }}
+          XMCL_WINDOWS_PFX_PASSWORD: ${{ secrets.XMCL_WINDOWS_PFX_PASSWORD }}
+        run: ./scripts/prepare-windows-signing.ps1
+      - name: Build signed complete Windows packages
+        env:
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.XMCL_WINDOWS_PFX_PASSWORD }}
+        run: pnpm --prefix=xmcl-electron-app build:all
+      - name: Verify bundled renderer, native modules and relay
+        run: node scripts/verify-private-package.mjs
+      - name: Verify signatures, installed files and tamper rejection
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/verify-windows-selfsigned.ps1
+      - name: Store complete packages in an unpublished draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:GITHUB_WORKSPACE 'xmcl-electron-app/build/output'
+          $assets = @(Get-ChildItem -LiteralPath $output -File | Where-Object { $_.Name -match '(-selfsigned-setup\.exe$|-selfsigned\.zip$|verification.*\.json$|\.cer$|^SHA256SUMS$)' })
+          if (@($assets | Where-Object Name -like '*-selfsigned-setup.exe').Count -ne 1) { throw 'Expected exactly one installer.' }
+          if (@($assets | Where-Object Name -like '*-selfsigned.zip').Count -ne 1) { throw 'Expected exactly one portable ZIP.' }
+          $tag = "private-windows-$env:GITHUB_RUN_ID"
+          $notesPath = Join-Path $env:RUNNER_TEMP 'xmcl-private-release-notes.md'
+          @"
+          Private Windows x64 complete package for source $env:GITHUB_SHA.
+
+          Includes the Tailscale relay and optional one-time auth-key enrollment.
+          The project certificate is self-signed, not publicly trusted; Windows may show a publisher warning.
+          Native-module loading, installed files, Authenticode timestamps and tamper rejection were verified on Windows.
+          Use a complete installer or portable ZIP; ASAR-only updates are disabled.
+          No real Tailscale enrollment or game-server connection was performed.
+          "@ | Set-Content -LiteralPath $notesPath -Encoding utf8
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "XMCL Tailscale private Windows build $env:GITHUB_RUN_ID" --notes-file $notesPath @($assets.FullName)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload the private draft.' }
+          $release = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,tagName,url | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$release.isDraft) { throw 'The release must remain an unpublished draft.' }
+          "Draft: $($release.url)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - name: Remove ephemeral signing material
+        if: always()
+        shell: pwsh
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'xmcl-signing'
+          if (Test-Path -LiteralPath $directory) {
+            $resolved = (Resolve-Path -LiteralPath $directory).Path
+            $expected = [IO.Path]::GetFullPath($directory)
+            if ($resolved -ne $expected) { throw 'Refuse to remove a different signing directory.' }
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+          }

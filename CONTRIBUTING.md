@@ -440,6 +440,16 @@ architectures, load native modules using the packaged Electron, start the bundle
 relay, and record complete-package hashes. The private preview installers are
 unsigned; production signing and authenticated automatic updates are separate work.
 
+The owner can also run `.github/workflows/private-windows-draft.yml` manually
+from `main` when the source repository is public. It uses the main-only
+`private-windows-build` environment for the existing project signing identity,
+verifies the complete Windows x64 packages on a Windows runner, and uploads them
+only to an **unpublished draft release**. It never uploads installer artifacts to
+public Actions storage or publishes the draft. Draft downloads require repository
+write access. The project certificate is self-signed and is not publicly trusted;
+Windows can still show a publisher warning. Remove temporary signing environment
+secrets and restore any temporary Actions enablement after a one-off build.
+
 Relay readiness means the local listener and Tailscale node are ready. The game
 connection checks whether the destination is reachable; target connection errors
 are displayed in the server settings without stopping the entire relay.
