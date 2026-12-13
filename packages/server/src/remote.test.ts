@@ -55,7 +55,7 @@ describe('renderServiceUnit', () => {
       execStart: '/srv/xmcl/server/start.sh',
     })
     expect(unit).toContain('WorkingDirectory=/srv/xmcl/server')
-    expect(unit).toContain('ExecStart=/srv/xmcl/server/start.sh')
+    expect(unit).toContain('ExecStart=/bin/sh "/srv/xmcl/server/start.sh"')
     expect(unit).toContain('WantedBy=default.target')
     expect(unit).toContain('Restart=on-failure')
   })

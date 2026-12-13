@@ -66,5 +66,18 @@ pnpm --filter @xmcl/server start -- service start
   `start` runs; no Forge run script is needed.
 - Downloads always keep the official URL as the final fallback after a mirror.
 - `stop` sends `SIGTERM`, which lets the server run its shutdown hook and save
-  the world. `--force` sends `SIGKILL`.
+  the world. `--force` sends `SIGKILL`. Both verify the per-launch JVM marker
+  before signaling; `--force` never bypasses ownership verification.
+- A live PID saved by an older CLI without a process marker is shown as
+  `unknown (ownership unverified)`. Inspect and stop it through its original
+  terminal or service manager. Only after confirming the old process is stopped,
+  remove the `pid`/`startedAt` fields from `.xmcl-server.json`, keeping `version`,
+  and start it through this CLI to establish a verified record. Do not delete a
+  live process record just to bypass the check and start a second server.
+- `logs --follow` decodes incremental UTF-8 bytes, including split characters,
+  and follows truncation or a replacement `latest.log`. Ctrl+C and SIGTERM
+  close the log handle and remove the signal listeners.
+- Generated systemd units preserve literal spaces, quotes and `%` in paths.
+  The unit invokes `/bin/sh` with the generated script as a quoted argument;
+  the script then `exec`s Java so systemd tracks the server itself.
 - The EULA must be accepted explicitly (`eula accept`) before `start`.

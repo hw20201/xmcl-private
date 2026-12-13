@@ -1,8 +1,14 @@
 import { MinecraftFolder, Version, launchServer, type ServerOptions } from '@xmcl/core'
+import { randomUUID } from 'crypto'
+import { once } from 'events'
 import { closeSync, createWriteStream, openSync } from 'fs'
-import { mkdir, readFile, stat } from 'fs/promises'
+import { mkdir, open, readFile } from 'fs/promises'
 import { delimiter, isAbsolute, join } from 'path'
+import { StringDecoder } from 'string_decoder'
 import type { ServerContext } from './context'
+import { inspectServerProcess, serverProcessMarker } from './process'
+
+export { isProcessAlive } from './process'
 
 export interface StartOptions {
   java?: string
@@ -80,15 +86,6 @@ export function resolveServerJvmArguments(
   return resolved
 }
 
-export function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export async function buildServerOptions(
   ctx: ServerContext,
   options: StartOptions,
@@ -135,10 +132,16 @@ async function ensureServerReady(ctx: ServerContext) {
 export async function startServer(ctx: ServerContext, options: StartOptions): Promise<void> {
   await ensureServerReady(ctx)
   const state = await ctx.readState()
-  if (state.pid && isProcessAlive(state.pid)) {
+  const tracked = await inspectServerProcess(state)
+  if (tracked === 'running') {
     throw new Error(`A server process is already running (pid ${state.pid}).`)
   }
+  if (tracked === 'unverified') {
+    throw new Error(`Cannot verify ownership of recorded pid ${state.pid}; inspect it manually before starting another server.`)
+  }
   const serverOptions = await buildServerOptions(ctx, options)
+  const processToken = randomUUID()
+  serverOptions.extraJVMArgs = [...(serverOptions.extraJVMArgs ?? []), serverProcessMarker(processToken)]
   const consoleLog = join(ctx.serverDir, 'logs', 'console.log')
 
   if (options.detach) {
@@ -154,8 +157,9 @@ export async function startServer(ctx: ServerContext, options: StartOptions): Pr
           stdio: ['ignore', fd, fd],
         },
       })
+      await once(child, 'spawn')
       child.unref()
-      await ctx.writeState({ pid: child.pid, startedAt: Date.now() })
+      await ctx.writeState({ pid: child.pid, processToken, startedAt: Date.now() })
       ctx.log(`server started in background (pid ${child.pid})`)
       ctx.log(`console log: ${consoleLog}`)
     } finally {
@@ -165,7 +169,14 @@ export async function startServer(ctx: ServerContext, options: StartOptions): Pr
   }
 
   const child = await launchServer(serverOptions)
-  await ctx.writeState({ pid: child.pid, startedAt: Date.now() })
+  const exited = new Promise<number | null>((resolve, reject) => {
+    child.once('exit', resolve)
+    child.once('error', reject)
+  })
+  // Observe rejection immediately, even if the launch fails before state is saved.
+  void exited.catch(() => undefined)
+  await once(child, 'spawn')
+  await ctx.writeState({ pid: child.pid, processToken, startedAt: Date.now() })
   ctx.log(`server started (pid ${child.pid}); press Ctrl+C to stop`)
   const output = createWriteStream(consoleLog, { flags: 'a' })
   child.stdout?.on('data', (chunk: Buffer) => {
@@ -181,46 +192,65 @@ export async function startServer(ctx: ServerContext, options: StartOptions): Pr
   }
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
-  const code = await new Promise<number | null>((resolve) => child.once('exit', (exitCode) => resolve(exitCode)))
+  const code = await exited
   process.removeListener('SIGINT', stop)
   process.removeListener('SIGTERM', stop)
-  await ctx.writeState({ pid: undefined, startedAt: undefined })
+  output.end()
+  await ctx.writeState({ pid: undefined, processToken: undefined, startedAt: undefined })
   ctx.log(`server exited with code ${code ?? 'unknown'}`)
   if (code) process.exitCode = code
 }
 
 export async function stopServer(ctx: ServerContext, options: StopOptions): Promise<void> {
   const state = await ctx.readState()
-  if (!state.pid) {
+  if (state.pid === undefined) {
     ctx.log('no running server process is recorded')
     return
   }
-  if (!isProcessAlive(state.pid)) {
+  const tracked = await inspectServerProcess(state)
+  if (tracked === 'unverified') {
+    throw new Error(`Refuse to stop pid ${state.pid}: cannot verify server ownership. Inspect the process manually; --force does not bypass this check.`)
+  }
+  if (tracked === 'stopped') {
     ctx.warn(`recorded pid ${state.pid} is not running; clearing state`)
-    await ctx.writeState({ pid: undefined, startedAt: undefined })
+    await ctx.writeState({ pid: undefined, processToken: undefined, startedAt: undefined })
     return
   }
-  process.kill(state.pid, options.force ? 'SIGKILL' : 'SIGTERM')
-  const deadline = Date.now() + (options.force ? 5_000 : 60_000)
-  while (Date.now() < deadline && isProcessAlive(state.pid)) {
-    await sleep(500)
+  try {
+    process.kill(state.pid, options.force ? 'SIGKILL' : 'SIGTERM')
+  } catch (error: any) {
+    if (error.code !== 'ESRCH') throw error
   }
-  if (isProcessAlive(state.pid)) {
+  const deadline = Date.now() + (options.force ? 5_000 : 60_000)
+  let remaining = await inspectServerProcess(state)
+  // During exit, cmdline may disappear before the PID is reaped. Wait for a
+  // confirmed exit without ever sending a second signal to an unverified PID.
+  while (Date.now() < deadline && remaining !== 'stopped') {
+    await sleep(500)
+    remaining = await inspectServerProcess(state)
+  }
+  if (remaining === 'running') {
     throw new Error(`Server pid ${state.pid} did not exit yet; retry with --force`)
   }
-  await ctx.writeState({ pid: undefined, startedAt: undefined })
+  if (remaining === 'unverified') {
+    throw new Error(`Cannot confirm that pid ${state.pid} exited; recorded state was kept for manual inspection.`)
+  }
+  await ctx.writeState({ pid: undefined, processToken: undefined, startedAt: undefined })
   ctx.log(`server ${state.pid} stopped`)
 }
 
 export async function getServerStatus(ctx: ServerContext) {
   const state = await ctx.readState()
-  const running = !!state.pid && isProcessAlive(state.pid)
+  const processState = await inspectServerProcess(state)
+  const running = processState === 'running'
   const uptime = running && state.startedAt ? Date.now() - state.startedAt : 0
   return {
     directory: ctx.root,
     serverDirectory: ctx.serverDir,
     version: state.version ?? null,
     running,
+    processState,
+    recordedPid: state.pid ?? null,
     pid: running ? state.pid : null,
     uptimeMs: uptime,
   }
@@ -232,7 +262,7 @@ export async function printServerStatus(ctx: ServerContext): Promise<void> {
     `directory:        ${status.directory}`,
     `server directory: ${status.serverDirectory}`,
     `version:          ${status.version ?? '(none installed)'}`,
-    `running:          ${status.running ? `yes (pid ${status.pid})` : 'no'}`,
+    `running:          ${status.running ? `yes (pid ${status.pid})` : status.processState === 'unverified' ? `unknown (pid ${status.recordedPid}; ownership unverified)` : 'no'}`,
   ]
   if (status.running) {
     const seconds = Math.round(status.uptimeMs / 1000)
@@ -257,26 +287,61 @@ export async function readServerLog(ctx: ServerContext, lines: number): Promise<
 
 export async function followServerLog(ctx: ServerContext, lines: number): Promise<void> {
   const target = join(ctx.serverDir, 'logs', 'latest.log')
-  await stat(target).catch(() => {
+  let file = await open(target, 'r').catch(() => {
     throw new Error(`No server log found at ${target}`)
   })
   let offset = 0
-  const initial = await readFile(target, 'utf8')
-  process.stdout.write(initial.split('\n').slice(-lines).join('\n'))
-  offset = Buffer.byteLength(initial)
+  let decoder = new StringDecoder('utf8')
+  const buffer = Buffer.alloc(64 * 1024)
   let stopped = false
-  process.once('SIGINT', () => {
-    stopped = true
-  })
-  while (!stopped) {
-    await sleep(500)
-    const content = await readFile(target, 'utf8').catch(() => '')
-    const size = Buffer.byteLength(content)
-    if (size < offset) offset = 0 // log rotated
-    if (size > offset) {
-      process.stdout.write(content.slice(offset))
-      offset = size
+  const stop = () => { stopped = true }
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+  try {
+    const initial = await file.readFile()
+    offset = initial.length
+    process.stdout.write(decoder.write(initial).split('\n').slice(-lines).join('\n'))
+    let identity = await file.stat()
+    while (!stopped) {
+      await sleep(500)
+      if (stopped) break
+      // Keep the old handle while the path is temporarily absent during rename.
+      const next = await open(target, 'r').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined
+        throw error
+      })
+      if (!next) continue
+      const info = await next.stat().catch(async (error) => {
+        await next.close()
+        throw error
+      })
+      if (info.dev !== identity.dev || info.ino !== identity.ino) {
+        await file.close()
+        file = next
+        offset = 0
+        decoder = new StringDecoder('utf8')
+      } else {
+        await next.close()
+        if (info.size < offset) {
+          offset = 0
+          decoder = new StringDecoder('utf8')
+        }
+      }
+      identity = info
+      // Read bounded byte ranges. The decoder retains partial UTF-8 characters
+      // between polls; JavaScript string indices are never used as byte offsets.
+      while (!stopped && offset < info.size) {
+        const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, info.size - offset), offset)
+        if (bytesRead === 0) break
+        offset += bytesRead
+        const text = decoder.write(buffer.subarray(0, bytesRead))
+        if (text) process.stdout.write(text)
+      }
     }
+  } finally {
+    process.removeListener('SIGINT', stop)
+    process.removeListener('SIGTERM', stop)
+    await file.close()
   }
 }
 

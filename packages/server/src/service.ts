@@ -54,17 +54,33 @@ export interface ServiceUnitOptions {
   execStart: string
 }
 
+/** ExecStart arguments use systemd's C-style quoting, not shell quoting. */
+function unitArgument(value: string): string {
+  const escaped = value.replace(/[\\"%$]/g, (character) => {
+    if (character === '%') return '%%'
+    if (character === '$') return '$$'
+    return `\\${character}`
+  })
+  return `"${escaped}"`
+}
+
 /** systemd --user unit text; only the unit file name is not part of it. */
 export function renderServiceUnit(options: ServiceUnitOptions): string {
+  for (const value of Object.values(options)) {
+    if ([...value].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) || value.trim() !== value || value.endsWith('\\')) {
+      throw new Error('Service values cannot contain control characters, surrounding whitespace or a trailing backslash')
+    }
+  }
   return `[Unit]
-Description=${options.description}
+Description=${options.description.replaceAll('%', '%%')}
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=${options.workingDirectory}
-ExecStart=${options.execStart}
+WorkingDirectory=${options.workingDirectory.replaceAll('%', '%%')}
+# Use a fixed executable; the generated script execs Java after changing directory.
+ExecStart=/bin/sh ${unitArgument(options.execStart)}
 Restart=on-failure
 RestartSec=5
 SuccessExitStatus=143

@@ -8,6 +8,8 @@ export interface ServerState {
   version?: string
   /** PID of a running server process started by this CLI. */
   pid?: number
+  /** Per-launch nonce in the JVM command line; a PID alone is not ownership. */
+  processToken?: string
   /** Epoch milliseconds when the tracked process was started. */
   startedAt?: number
 }
