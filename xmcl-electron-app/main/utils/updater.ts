@@ -33,6 +33,7 @@ import { checksum } from '~/util/fs'
 import type ElectronLauncherApp from '../ElectronLauncherApp'
 import { ensureElevateExe } from './elevate'
 import { isExternallyUpdatedAppImage } from './appImageUpdatePolicy'
+import { isPrivateDistribution, PRIVATE_RELEASES_URL } from './privateDistribution'
 
 const kPatched = Symbol('Patched')
 
@@ -487,6 +488,17 @@ export class ElectronUpdater implements LauncherAppUpdater {
   }
 
   async checkUpdateTask(): Promise<ReleaseInfo> {
+    if (isPrivateDistribution(process.resourcesPath)) {
+      this.logger.log('Private distribution: install updates from the private repository as complete packages.')
+      return {
+        name: this.app.version,
+        body: `Install complete private builds from ${PRIVATE_RELEASES_URL}.`,
+        date: '',
+        files: [],
+        newUpdate: false,
+        operation: ElectronUpdateOperation.Manual,
+      }
+    }
     // External or unstable-path AppImages only discover release metadata:
     // checkForUpdates can start a download and register install-on-quit hooks.
     if (await this.externallyUpdatedAppImage() || this.app.platform.os === 'windows' || this.app.platform.os === 'osx') {
@@ -504,6 +516,9 @@ export class ElectronUpdater implements LauncherAppUpdater {
   }
 
   async downloadUpdate(updateInfo: ReleaseInfo, options?: DownloadUpdateOptions): Promise<void> {
+    if (isPrivateDistribution(process.resourcesPath)) {
+      throw new AnyError('UpdateError', `This private build requires a complete installer from ${PRIVATE_RELEASES_URL}.`)
+    }
     // Also guard stale/persisted AutoUpdater or Asar release information.
     if (await this.externallyUpdatedAppImage()
       || (this.app.env === 'appimage' && updateInfo.operation !== ElectronUpdateOperation.AutoUpdater)) {
@@ -536,6 +551,9 @@ export class ElectronUpdater implements LauncherAppUpdater {
   }
 
   async installUpdateAndQuit(updateInfo: ReleaseInfo): Promise<void> {
+    if (isPrivateDistribution(process.resourcesPath)) {
+      throw new AnyError('UpdateError', `This private build requires a complete installer from ${PRIVATE_RELEASES_URL}.`)
+    }
     if (await this.externallyUpdatedAppImage()
       || (this.app.env === 'appimage' && updateInfo.operation !== ElectronUpdateOperation.AutoUpdater)) {
       // Never invoke quitAndInstall, even with cached release metadata.

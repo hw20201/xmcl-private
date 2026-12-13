@@ -99,6 +99,7 @@ import {
   cardIcon,
   getParam,
   isType,
+  resolveHomeCardPreferences,
   updateInstanceState,
   useAllCards,
 } from '@/composables/homeCards'
@@ -231,7 +232,11 @@ const DEFAULTS: Record<Breakpoint, Partial<Record<CardType, GridGeom>>> = {
 
 const STORE_KEY = 'homeCardsState'
 const cardStates = useLocalStorage<Record<string, Record<string, CardMeta>>>(STORE_KEY, {}, { deep: false, writeDefaults: false })
-const cardState = computed(() => cardStates.value[instancePath.value] ?? {})
+const cardState = computed(() => resolveHomeCardPreferences(
+  allCards.value,
+  cardStates.value[instancePath.value] ?? {},
+  [],
+).states)
 
 function setCardState(instance: string, state: Record<string, CardMeta>) {
   cardStates.value = updateInstanceState(cardStates.value, instance, () => state)
@@ -338,7 +343,10 @@ const screenshotHeight = ref(0)
 
 /** Write the current breakpoint's live geometry back into the per-card store. */
 function writeLayout(instance: string, bp: Breakpoint, items: GridItemType[]) {
-  const nextState = { ...cardStates.value[instance] }
+  // Items can belong to the previous instance during a switch. Use their
+  // canonical IDs to retain its old visibility and other breakpoint layouts.
+  const cards = items.map(item => ({ id: item.i, type: Number(item.i.split('@')[0]) as CardType }))
+  const nextState = resolveHomeCardPreferences(cards, cardStates.value[instance] ?? {}, []).states
   for (const item of items) {
     const meta = nextState[item.i] ?? {}
     nextState[item.i] = {

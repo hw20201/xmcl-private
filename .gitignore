@@ -13,6 +13,7 @@ thumbs.db
 *.bin
 /temp
 xmcl-electron-app/build/appx
+xmcl-electron-app/build/tailscale-relay/
 .env
 
 p2p.network

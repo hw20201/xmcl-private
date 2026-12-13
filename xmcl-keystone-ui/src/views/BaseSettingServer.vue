@@ -91,17 +91,53 @@
       class="px-4 pt-2 pb-4 flex items-center justify-between gap-2"
     >
       <span class="text-xs text-gray-500">{{ t('server.launchTargetHint') }}</span>
+      <div class="flex items-center gap-1">
+        <v-btn
+          v-if="relayApi"
+          size="x-small"
+          variant="text"
+          color="primary"
+          prepend-icon="lan"
+          :disabled="privateConnecting || privateResetting"
+          :loading="privateConnecting"
+          data-testid="launch-private-route"
+          @click="openPrivateRoute"
+        >
+          {{ t('server.privateRoute') }}
+        </v-btn>
+        <v-btn
+          size="x-small"
+          variant="text"
+          color="grey"
+          prepend-icon="rocket_launch"
+          data-testid="launch-target-client"
+          @click="unpin"
+        >
+          {{ t('server.launchClient') }}
+        </v-btn>
+      </div>
+    </div>
+
+    <div
+      v-if="privateRelay?.active"
+      class="px-4 pb-3 flex items-center justify-between gap-2"
+    >
+      <span class="text-xs" :class="privateRelay.connecting || privateError ? 'text-warning' : 'text-green-500'">
+        {{ privateRelay.connecting ? t('server.privateRoutePreparing') : t('server.privateRouteActive', { host: privateRelay.host, port: privateRelay.port }) }}
+      </span>
       <v-btn
         size="x-small"
         variant="text"
-        color="grey"
-        prepend-icon="rocket_launch"
-        data-testid="launch-target-client"
-        @click="unpin"
+        color="error"
+        data-testid="stop-private-route"
+        @click="stopPrivateRoute"
       >
-        {{ t('server.launchClient') }}
+        {{ t('server.privateRouteStop') }}
       </v-btn>
     </div>
+    <p v-if="privateError && !privateRouteDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="private-route-error">
+      {{ privateError }}
+    </p>
   </SettingCard>
 
   <v-dialog v-model="linkModel" width="440">
@@ -136,6 +172,129 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <v-dialog v-model="privateRouteDialog" width="480" scrollable :persistent="privateConnecting || privateResetting">
+    <v-card>
+      <v-card-item>
+        <template #prepend>
+          <v-avatar color="primary" variant="tonal">
+            <v-icon>lan</v-icon>
+          </v-avatar>
+        </template>
+        <v-card-title class="text-base font-medium">
+          {{ t('server.privateRouteTitle') }}
+        </v-card-title>
+      </v-card-item>
+      <v-card-text class="pt-0">
+        <p class="mb-4 text-sm opacity-80">{{ t('server.privateRouteHint') }}</p>
+        <v-text-field
+          v-model="privateHost"
+          :label="t('server.privateRouteHost')"
+          :disabled="privateConnecting || privateResetting"
+          autocomplete="off"
+          data-testid="private-route-host"
+        />
+        <v-text-field
+          v-model="privatePort"
+          type="number"
+          min="1"
+          max="65535"
+          :label="t('server.port')"
+          :disabled="privateConnecting || privateResetting"
+          data-testid="private-route-port"
+        />
+        <v-text-field
+          v-model="privateAuthKey"
+          type="password"
+          :label="t('server.privateRouteAuthKey')"
+          :hint="t('server.privateRouteAuthKeyHint')"
+          persistent-hint
+          :disabled="privateConnecting || privateResetting"
+          autocomplete="new-password"
+          data-testid="private-route-auth-key"
+        />
+        <div v-if="privateAuthRequired" class="mb-2 flex items-center gap-2">
+          <p class="flex-grow text-sm text-primary">
+            {{ t('server.privateRouteAuth') }}
+          </p>
+          <v-btn
+            size="x-small"
+            variant="text"
+            color="primary"
+            :disabled="!privateAuthUrl"
+            data-testid="reopen-private-route-auth"
+            @click="reopenPrivateAuth"
+          >
+            {{ t('server.privateRouteReopenAuth') }}
+          </v-btn>
+          <v-btn
+            size="x-small"
+            variant="text"
+            color="error"
+            data-testid="reset-private-route-auth"
+            @click="resetPrivateDialog = true"
+          >
+            {{ t('server.privateRouteResetAuth') }}
+          </v-btn>
+        </div>
+        <p v-if="privateError" class="text-sm text-error" role="alert">
+          {{ privateError }}
+        </p>
+      </v-card-text>
+      <v-card-actions class="px-4 pb-4">
+        <v-btn variant="text" :disabled="privateResetting" @click="cancelPrivateRoute">
+          {{ privateConnecting ? t('shared.cancel') : t('shared.close') }}
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          color="primary"
+          variant="flat"
+          rounded="pill"
+          prepend-icon="lan"
+          :loading="privateConnecting"
+          :disabled="!privateHost.trim() || !isValidPort || privateConnecting || privateResetting"
+          data-testid="connect-private-route"
+          @click="connectPrivateRoute"
+        >
+          {{ privateConnecting ? t('server.privateRouteWaiting') : t('server.privateRouteConnect') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog v-model="resetPrivateDialog" width="480">
+    <v-card>
+      <v-card-item>
+        <template #prepend>
+          <v-avatar color="error" variant="tonal">
+            <v-icon>key_off</v-icon>
+          </v-avatar>
+        </template>
+        <v-card-title class="text-base font-medium">
+          {{ t('server.privateRouteResetTitle') }}
+        </v-card-title>
+      </v-card-item>
+      <v-card-text class="pt-0 text-sm opacity-80">
+        {{ t('server.privateRouteResetHint') }}
+      </v-card-text>
+      <v-card-actions class="px-4 pb-4">
+        <v-btn variant="text" @click="resetPrivateDialog = false">
+          {{ t('shared.cancel') }}
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          color="error"
+          variant="flat"
+          rounded="pill"
+          prepend-icon="key_off"
+          data-testid="confirm-reset-private-route"
+          @click="resetPrivateIdentity"
+        >
+          {{ t('server.privateRouteResetConfirm') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script lang="ts" setup>
@@ -146,20 +305,177 @@ import { useService } from '@/composables'
 import { useDialog } from '@/composables/dialog'
 import { useSimpleDialog } from '@/composables/dialog'
 import { kInstance } from '@/composables/instance'
+import { kInstanceLaunch } from '@/composables/instanceLaunch'
 import { kInstanceServerInfo } from '@/composables/instanceServerInfo'
 import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
-import { InstanceServerInfoServiceKey, InstanceServiceKey, ServerInfoWithStatus } from '@xmcl/runtime-api'
+import { InstanceServerInfoServiceKey, InstanceServiceKey, parseServerAddress, ServerInfoWithStatus } from '@xmcl/runtime-api'
 import useSWRV from 'swrv'
+import { watch } from 'vue'
 
 const { t } = useI18n()
 const { instance } = injection(kInstance)
+const { launch } = injection(kInstanceLaunch)
 const { servers, removeServer } = injection(kInstanceServerInfo)
 const { editInstance } = useService(InstanceServiceKey)
 const { isLinked: isServersListLinked, link: linkServersList, unlink: unlinkServersList } = useService(InstanceServerInfoServiceKey)
 const { show: showEditDialog } = useDialog('instance-server-edit')
 
 const { path } = injection(kInstance)
+const relayApi = typeof tailscaleRelay === 'undefined' ? undefined : tailscaleRelay
+const privateRouteDialog = ref(false)
+const privateHost = ref('')
+const privatePort = ref('25565')
+const privateAuthKey = ref('')
+watch(privateRouteDialog, (open) => {
+  if (!open) privateAuthKey.value = ''
+})
+const privateConnecting = ref(false)
+const privateAuthRequired = ref(false)
+const privateAuthUrl = ref('')
+const resetPrivateDialog = ref(false)
+const privateResetting = ref(false)
+const privateError = ref('')
+const privateRelay = ref<Awaited<ReturnType<typeof tailscaleRelay.status>> | undefined>(undefined)
+const isValidPort = computed(() => {
+  const port = Number(privatePort.value)
+  return Number.isInteger(port) && port >= 1 && port <= 65535
+})
+
+function openPrivateRoute() {
+  const pending = privateRelay.value?.connecting ? privateRelay.value : undefined
+  const server = pending ?? instance.value?.server
+  if (!server?.host || privateConnecting.value || privateResetting.value) return
+  privateHost.value = server.host
+  privatePort.value = String(server.port ?? 25565)
+  privateAuthKey.value = ''
+  privateAuthUrl.value = pending?.authUrl ?? ''
+  privateAuthRequired.value = !!privateAuthUrl.value
+  privateError.value = pending?.error ?? ''
+  privateRouteDialog.value = true
+}
+
+let privateAttempt = 0
+let privateStateRevision = 0
+
+async function connectPrivateRoute() {
+  if (!relayApi || privateConnecting.value || privateResetting.value || !isValidPort.value) return
+  const attempt = ++privateAttempt
+  privateConnecting.value = true
+  privateAuthRequired.value = false
+  privateError.value = ''
+  try {
+    let authKey = privateAuthKey.value.trim()
+    privateAuthKey.value = ''
+    const pendingRelay = relayApi.start({
+      host: privateHost.value.trim(),
+      port: Number(privatePort.value),
+      ...(authKey ? { authKey } : {}),
+    })
+    authKey = ''
+    const relay = await pendingRelay
+    if (attempt !== privateAttempt) return
+    privateAuthKey.value = ''
+    privateRelay.value = relay
+    privateRouteDialog.value = false
+    await launch('client', { server: { host: '127.0.0.1', port: relay.localPort } })
+  } catch (error) {
+    if (attempt !== privateAttempt) return
+    const message = error instanceof Error ? error.message : String(error)
+    if (!/connection was stopped/i.test(message)) {
+      privateError.value = message
+      privateRouteDialog.value = true
+    }
+  } finally {
+    if (attempt === privateAttempt) {
+      privateAuthKey.value = ''
+      privateConnecting.value = false
+    }
+  }
+}
+
+async function cancelPrivateRoute() {
+  const connecting = privateConnecting.value
+  privateAttempt++
+  privateConnecting.value = false
+  privateAuthKey.value = ''
+  privateRouteDialog.value = false
+  privateAuthRequired.value = false
+  privateAuthUrl.value = ''
+  privateError.value = ''
+  if (connecting) await stopPrivateRoute()
+}
+
+async function stopPrivateRoute() {
+  const attempt = ++privateAttempt
+  privateConnecting.value = false
+  privateAuthRequired.value = false
+  privateAuthUrl.value = ''
+  try {
+    await relayApi?.stop()
+    // The state event is authoritative; a delayed stop reply can follow a new connection.
+  } catch (error) {
+    if (attempt === privateAttempt) privateError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+async function reopenPrivateAuth() {
+  const opened = await relayApi?.openAuth()
+  if (!opened) {
+    privateAuthRequired.value = false
+    privateAuthUrl.value = ''
+    privateError.value = t('server.privateRouteAuthUnavailable')
+  }
+}
+
+async function resetPrivateIdentity() {
+  if (!relayApi || privateResetting.value) return
+  resetPrivateDialog.value = false
+  const attempt = ++privateAttempt
+  const revision = privateStateRevision
+  privateResetting.value = true
+  privateConnecting.value = false
+  privateAuthRequired.value = false
+  privateAuthUrl.value = ''
+  privateError.value = ''
+  try {
+    const status = await relayApi.reset()
+    if (attempt === privateAttempt && revision === privateStateRevision) applyPrivateState(status)
+  } catch (error) {
+    if (attempt === privateAttempt) privateError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    privateResetting.value = false
+  }
+}
+
+function applyPrivateState(status: Awaited<ReturnType<typeof tailscaleRelay.status>>) {
+  privateRelay.value = status.active ? status : undefined
+  privateError.value = status.error ?? ''
+  privateAuthUrl.value = status.active && status.connecting ? status.authUrl ?? '' : ''
+  privateAuthRequired.value = !!privateAuthUrl.value
+  if (privateAuthRequired.value) {
+    privateHost.value = status.host ?? ''
+    privatePort.value = String(status.port ?? 25565)
+    privateRouteDialog.value = true
+  }
+}
+
+const removeStateListener = relayApi?.onState((status) => {
+  privateStateRevision++
+  applyPrivateState(status)
+})
+onMounted(() => {
+  const revision = privateStateRevision
+  relayApi?.status().then((status) => {
+    if (revision === privateStateRevision) applyPrivateState(status)
+  }).catch(() => undefined)
+})
+onUnmounted(() => {
+  privateAttempt++
+  privateAuthKey.value = ''
+  removeStateListener?.()
+})
+
 const { data: isServersListLinkedCache, mutate: mutateServersLinked } = useSWRV(
   computed(() => `${path.value}/servers.dat/linked`),
   (key) => isServersListLinked(key.substring(0, key.indexOf('/servers.dat'))),
@@ -201,7 +517,7 @@ function onItemRefreshed() {
 function isRowPinned(s: ServerInfoWithStatus) {
   const pin = instance.value?.server
   if (!pin) return false
-  const parsed = parseIp(s.ip)
+  const parsed = parseServerAddress(s.ip) ?? { host: '' }
   if (parsed.host !== pin.host) return false
   if ((parsed.port ?? 25565) !== (pin.port ?? 25565)) return false
   if (pin.name !== undefined && s.name && pin.name !== s.name) return false
@@ -214,7 +530,7 @@ async function togglePin(s: ServerInfoWithStatus) {
     await editInstance({ instancePath: instance.value.path, server: null })
     return
   }
-  const parsed = parseIp(s.ip)
+  const parsed = parseServerAddress(s.ip) ?? { host: '' }
   if (!parsed.host) return
   await editInstance({
     instancePath: instance.value.path,
@@ -242,7 +558,7 @@ function onEdit(s: ServerInfoWithStatus) {
 
 async function onRemove(s: ServerInfoWithStatus, index: number) {
   if (!instance.value) return
-  const parsed = parseIp(s.ip)
+  const parsed = parseServerAddress(s.ip) ?? { host: '' }
   if (parsed.host && isRowPinned(s)) {
     await editInstance({ instancePath: instance.value.path, server: null })
   }
@@ -270,16 +586,5 @@ async function bindAsUpstream() {
 async function unbindUpstream() {
   if (!instance.value) return
   await editInstance({ instancePath: instance.value.path, upstream: undefined })
-}
-
-function parseIp(ip: string): { host: string; port?: number } {
-  if (!ip) return { host: '' }
-  const v6 = /^\[([^\]]+)\](?::(\d+))?$/.exec(ip)
-  if (v6) return { host: v6[1], port: v6[2] ? Number(v6[2]) : undefined }
-  const idx = ip.lastIndexOf(':')
-  if (idx >= 0 && /^\d+$/.test(ip.slice(idx + 1))) {
-    return { host: ip.slice(0, idx), port: Number(ip.slice(idx + 1)) }
-  }
-  return { host: ip }
 }
 </script>

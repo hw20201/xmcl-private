@@ -5,7 +5,7 @@ on:
   # renderer still boots in a production build (catches bundler / chunk-split
   # regressions that only reproduce against xmcl-electron-app/dist).
   push:
-    branches: [master]
+    branches: [master, main]
     paths:
       - 'xmcl-keystone-ui/**'
       - 'xmcl-electron-app/**'
@@ -75,6 +75,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Set up Go for Tailscale relay
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
 
       - name: Install Electron binary
         run: pnpm --prefix=xmcl-electron-app exec install-electron
@@ -161,6 +166,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Set up Go for Tailscale relay
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+
       - name: Setup Linux
         if: ${{ runner.os == 'Linux' }}
         run: |
@@ -227,6 +237,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Set up Go for Tailscale relay
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
 
       - name: Install Electron binary
         run: pnpm --prefix=xmcl-electron-app exec install-electron

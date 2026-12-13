@@ -3,9 +3,10 @@ import { execFile } from 'child_process'
 import { createHash } from 'crypto'
 import { Configuration, Platform, build as electronBuilder } from 'electron-builder'
 import { BuildOptions, build as esbuild } from 'esbuild'
+import { buildTailscaleRelay } from './build/tailscaleRelay'
 import { createReadStream, createWriteStream, existsSync } from 'fs'
-import { copy, emptyDir, ensureFile } from 'fs-extra'
-import { copyFile, readdir, stat, unlink, writeFile } from 'fs/promises'
+import { copy, emptyDir, ensureDir, ensureFile } from 'fs-extra'
+import { chmod, copyFile, readdir, stat, unlink, writeFile } from 'fs/promises'
 import path, { join, resolve } from 'path'
 import createPrintPlugin from 'plugins/esbuild.print.plugin'
 import { createGzip } from 'zlib'
@@ -16,6 +17,7 @@ import { config as electronBuilderConfig } from './build/electron-builder.config
 import { resolveKoffiBinary } from './build/koffi'
 import esbuildConfig from './esbuild.config'
 import { version } from './package.json'
+import { privateReleaseConfig, writePrivateDistribution } from './build/privateRelease'
 
 /**
  * @returns Hash string
@@ -36,6 +38,7 @@ async function buildMain(
   slient = false,
   target: { platform: NodeJS.Platform; arch: string | number } = { platform: process.platform, arch: process.arch },
 ) {
+  await buildTailscaleRelay(target)
   await emptyDir(path.join(__dirname, './dist'))
   if (!slient) console.log(chalk.bold.underline('Build main process & preload'))
   const startTime = Date.now()
@@ -173,9 +176,10 @@ async function start() {
     await buildMain(esbuildConfig)
     return
   }
-  const dir = !(process.env.BUILD_TARGET || (process.env.RELEASE === 'true'))
+  const privateBuild = process.env.XMCL_PRIVATE_BUILD === '1'
+  const dir = !privateBuild && !(process.env.BUILD_TARGET || (process.env.RELEASE === 'true'))
   const config: Configuration = {
-    ...electronBuilderConfig,
+    ...(privateBuild ? privateReleaseConfig(electronBuilderConfig) : electronBuilderConfig),
     async beforeBuild(context) {
       const targetArch = typeof context.arch === 'number' ? archNames[context.arch] : context.arch
       await installNodeDataChannel(context.platform.nodeName, targetArch)
@@ -186,6 +190,38 @@ async function start() {
       console.log(`  ${chalk.blue('•')} compiled main process & preload in ${chalk.blue('time')}=${time}s`)
     },
     async afterPack(context) {
+      const targetArch = context.arch === 0
+        ? 'ia32'
+        : context.arch === 1
+          ? 'x64'
+          : context.arch === 3
+            ? 'arm64'
+            : undefined
+      if (!targetArch) throw new Error(`Unsupported Tailscale relay architecture: ${context.arch}`)
+      const targetPlatform = context.packager.platform.nodeName
+      const executableName = `xmcl-tailscale-relay${targetPlatform === 'win32' ? '.exe' : ''}`
+      const relaySource = join(__dirname, 'build', 'tailscale-relay', `${targetPlatform}-${targetArch}`, executableName)
+      const resourcesDirectory = context.packager.getResourcesDir(context.appOutDir)
+      const relayDestinationDirectory = join(resourcesDirectory, 'tailscale-relay')
+      await ensureDir(relayDestinationDirectory)
+      const relayDestination = join(relayDestinationDirectory, executableName)
+      await copyFile(relaySource, relayDestination)
+      if (targetPlatform !== 'win32') await chmod(relayDestination, 0o755)
+      console.log(`  ${chalk.blue('•')} copied Tailscale relay ${chalk.blue('target')}=${targetPlatform}-${targetArch}`)
+      if (privateBuild) {
+        if (process.env.XMCL_WINDOWS_SIGNING === '1' && targetPlatform === 'win32') {
+          // The relay is added by this hook, after extraResources signing has run.
+          if (!('signIf' in context.packager) || typeof context.packager.signIf !== 'function') {
+            throw new Error('The Windows packager cannot sign the bundled relay')
+          }
+          await context.packager.signIf(relayDestination)
+        }
+        await writePrivateDistribution(resourcesDirectory, __dirname)
+        // Private releases ship complete packages, including Chromium notices.
+        // Never export an ASAR-only update without its matching native relay.
+        return
+      }
+
       const chromiumLicense = join(context.appOutDir, 'LICENSES.chromium.html')
       if (existsSync(chromiumLicense)) {
         await unlink(chromiumLicense)

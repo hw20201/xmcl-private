@@ -1,0 +1,129 @@
+name: Private relay packages
+
+on:
+  push:
+    branches: ['release/private-relay-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-relay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    # Installer artifacts remain restricted to private repositories.
+    if: github.repository == 'hw20201/xmcl-private' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - run: pnpm install --frozen-lockfile --prod=false
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: pnpm lint
+      - run: pnpm check
+      - name: Relay lifecycle and update regression tests
+        run: pnpm vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts
+      - name: Go relay race regression
+        working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
+
+  package:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            label: windows-x64
+          - os: ubuntu-22.04
+            label: linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      XMCL_PRIVATE_BUILD: '1'
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=4096
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      BUILD_NUMBER: ${{ github.run_number }}
+      CURSEFORGE_API_KEY: ''
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm build:renderer
+      - name: Build complete private installers and portable packages
+        run: pnpm --prefix=xmcl-electron-app build:all
+      - name: Verify bundled relay, renderer, native modules and update isolation
+        run: node scripts/verify-private-package.mjs
+      - name: Install Windows package into an isolated directory
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem xmcl-electron-app/build/output/*-setup.exe | Select-Object -First 1
+          if (!$installer) { throw 'Missing NSIS installer' }
+          $destination = Join-Path $env:RUNNER_TEMP 'xmcl-private-install'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$destination") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
+          $marker = Join-Path $destination 'resources/xmcl-private-build.json'
+          if (!(Test-Path $marker)) { throw 'Installed private-distribution marker is missing' }
+          $helper = Join-Path $destination 'resources/tailscale-relay/xmcl-tailscale-relay.exe'
+          & $helper --help
+          if ($LASTEXITCODE -ne 0) { throw 'Installed relay could not start' }
+          Write-Output 'NSIS installed the complete launcher and relay successfully.'
+      - name: Install Debian package and inspect installed relay
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb=$(realpath xmcl-electron-app/build/output/*.deb)
+          # Hosted runners allow their user to write /opt for tool installation.
+          # Exercise the package's root-owned sandbox policy in a standard prefix.
+          sudo chown root:root /opt
+          sudo chmod 0755 /opt
+          stat -c '%U:%G %a %n' / /opt
+          sudo apt-get install -y "$deb"
+          test -f /opt/xmcl/resources/xmcl-private-build.json
+          /opt/xmcl/resources/tailscale-relay/xmcl-tailscale-relay --help
+          printf '%s\n' 'DEB installed the complete launcher and relay successfully.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-relay-${{ matrix.label }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: |
+            xmcl-electron-app/build/output/*.exe
+            xmcl-electron-app/build/output/*.zip
+            xmcl-electron-app/build/output/*.AppImage
+            xmcl-electron-app/build/output/*.deb
+            xmcl-electron-app/build/output/*.tar.xz
+            xmcl-electron-app/build/output/*.sha256
+            xmcl-electron-app/build/output/private-package-verification-*.json

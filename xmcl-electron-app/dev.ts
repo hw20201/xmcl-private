@@ -6,6 +6,7 @@ import { join, resolve } from 'path'
 import esbuildOptions from './esbuild.config'
 import { existsSync, mkdirSync } from 'fs'
 import debounce from 'lodash.debounce'
+import { buildTailscaleRelay } from './build/tailscaleRelay'
 
 process.once('exit', terminate).once('SIGINT', terminate)
 
@@ -103,6 +104,7 @@ const debouncedReloadElectron = debounce(reloadElectron, 1000)
  * Start esbuild service for main process and preload script
  */
 export async function dev() {
+  await buildTailscaleRelay({ platform: process.platform, arch: process.arch })
   const onEndPlugin: Plugin = {
     name: 'dev',
     setup(build) {

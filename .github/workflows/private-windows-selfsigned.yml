@@ -1,0 +1,122 @@
+name: Private Windows self-signed preview
+
+on:
+  push:
+    branches: ['signing/windows-selfsigned-*', 'fix/tailscale-launcher-review-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-windows-selfsigned-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    # Signing credentials and installer artifacts stay behind the private-repository gate.
+    if: github.repository == 'hw20201/xmcl-private' && github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm lint
+      - run: pnpm check
+      - name: Launcher lifecycle and server address regressions
+        run: pnpm exec vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts xmcl-keystone-ui/src/composables/homeCards.test.ts
+      - name: Go relay race regression
+        working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
+
+  windows:
+    needs: validate
+    runs-on: windows-2022
+    env:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=4096
+      GOMAXPROCS: '2'
+      GOFLAGS: -p=2
+      XMCL_PRIVATE_BUILD: '1'
+      XMCL_WINDOWS_SIGNING: '1'
+      XMCL_WINDOWS_CERT_SHA256: ${{ vars.XMCL_WINDOWS_CERT_SHA256 }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+          cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
+      - name: Check PowerShell syntax
+        shell: pwsh
+        run: |
+          foreach ($path in @('scripts/prepare-windows-signing.ps1', 'scripts/verify-windows-selfsigned.ps1')) {
+            $tokens = $null; $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count) { $parseErrors | Format-List; throw "PowerShell syntax failed: $path" }
+          }
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm build:renderer
+      - name: Prepare protected project signing identity
+        shell: pwsh
+        env:
+          XMCL_WINDOWS_PFX_BASE64: ${{ secrets.XMCL_WINDOWS_PFX_BASE64 }}
+          XMCL_WINDOWS_PFX_PASSWORD: ${{ secrets.XMCL_WINDOWS_PFX_PASSWORD }}
+        run: ./scripts/prepare-windows-signing.ps1
+      - name: Build signed complete Windows packages
+        id: package
+        env:
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.XMCL_WINDOWS_PFX_PASSWORD }}
+        run: pnpm --prefix=xmcl-electron-app build:all
+      - name: Verify packaged renderer, native modules and relay
+        run: node scripts/verify-private-package.mjs
+      - name: Verify Authenticode, timestamps, installed files and tamper rejection
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/verify-windows-selfsigned.ps1
+      - name: Remove ephemeral private signing material
+        if: always()
+        shell: pwsh
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'xmcl-signing'
+          if (Test-Path -LiteralPath $directory) {
+            $resolved = (Resolve-Path -LiteralPath $directory).Path
+            $expected = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'xmcl-signing'))
+            if ($resolved -ne $expected) { throw 'Refuse to remove a different signing directory.' }
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+          }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: private-windows-selfsigned-x64
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            xmcl-electron-app/build/output/*-selfsigned-setup.exe
+            xmcl-electron-app/build/output/*-selfsigned.zip
+            xmcl-electron-app/build/output/*verification*.json
+            xmcl-electron-app/build/output/*.cer
+            xmcl-electron-app/build/output/SHA256SUMS
+      - name: Upload failed verification diagnostics
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: private-windows-selfsigned-diagnostics
+          if-no-files-found: ignore
+          retention-days: 14
+          path: xmcl-electron-app/build/output/*verification*.json

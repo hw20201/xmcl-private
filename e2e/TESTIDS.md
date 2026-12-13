@@ -6,7 +6,7 @@ This file is the contract between the launcher UI in `xmcl-keystone-ui/` and the
 
 If the anchor you need is not here, add a `data-testid="…"` attribute to the corresponding Vue component, then re-run `pnpm gen:testids`.
 
-**Total anchors:** 316 (in 331 Vue files)
+**Total anchors:** 329 (in 331 Vue files)
 
 | Test ID | Defined in |
 |---|---|
@@ -128,11 +128,15 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `command-palette-instance-duplicate` | [`xmcl-keystone-ui/src/views/AppCommandPalette.vue#L191`](../xmcl-keystone-ui/src/views/AppCommandPalette.vue#L191) |
 | `command-palette-instance-launch` | [`xmcl-keystone-ui/src/views/AppCommandPalette.vue#L176`](../xmcl-keystone-ui/src/views/AppCommandPalette.vue#L176) |
 | `command-palette-instance-select` | [`xmcl-keystone-ui/src/views/AppCommandPalette.vue#L161`](../xmcl-keystone-ui/src/views/AppCommandPalette.vue#L161) |
+| `confirm-reset-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L290`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L290) |
+| `connect-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L256`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L256) |
 | `create-backup-btn` | [`xmcl-keystone-ui/src/views/SettingBackup.vue#L18`](../xmcl-keystone-ui/src/views/SettingBackup.vue#L18) |
 | `create-instance` | [`xmcl-keystone-ui/src/views/AppSideBarInstances.vue#L46`](../xmcl-keystone-ui/src/views/AppSideBarInstances.vue#L46) |
 | `custom-css-editor-textarea` | [`xmcl-keystone-ui/src/components/CustomCssEditor.vue#L26`](../xmcl-keystone-ui/src/components/CustomCssEditor.vue#L26) |
 | `custom-css-global-toggle` | [`xmcl-keystone-ui/src/components/AppearanceItems.vue#L320`](../xmcl-keystone-ui/src/components/AppearanceItems.vue#L320) |
 | `developer-mode` | [`xmcl-keystone-ui/src/views/SettingGeneral.vue#L72`](../xmcl-keystone-ui/src/views/SettingGeneral.vue#L72) |
+| `download-source-speed-results` | [`xmcl-keystone-ui/src/views/SettingNetwork.vue#L44`](../xmcl-keystone-ui/src/views/SettingNetwork.vue#L44) |
+| `download-source-speed-test` | [`xmcl-keystone-ui/src/views/SettingNetwork.vue#L32`](../xmcl-keystone-ui/src/views/SettingNetwork.vue#L32) |
 | `enter-big-picture-btn` | [`xmcl-keystone-ui/src/views/SettingGeneral.vue#L100`](../xmcl-keystone-ui/src/views/SettingGeneral.vue#L100) |
 | `gamepad-hints-card` | [`xmcl-keystone-ui/src/views/AppGamepadQuickMenu.vue#L7`](../xmcl-keystone-ui/src/views/AppGamepadQuickMenu.vue#L7) |
 | `gamepad-key-guide` | [`xmcl-keystone-ui/src/views/AppGamepadQuickMenu.vue#L13`](../xmcl-keystone-ui/src/views/AppGamepadQuickMenu.vue#L13) |
@@ -182,7 +186,8 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `launch-button` | [`xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L17`](../xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L17) |
 | `launch-button-menu` | [`xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L90`](../xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L90) |
 | `launch-button-play` | [`xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L46`](../xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L46) |
-| `launch-target-client` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L99`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L99) |
+| `launch-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L103`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L103) |
+| `launch-target-client` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L113`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L113) |
 | `launch-target-server` | [`xmcl-keystone-ui/src/views/BaseSettingServerItem.vue#L41`](../xmcl-keystone-ui/src/views/BaseSettingServerItem.vue#L41) |
 | `launch-to-server` | [`xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L184`](../xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L184) |
 | `launch-to-world` | [`xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L231`](../xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L231) |
@@ -196,8 +201,9 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `local-collection-name-input` | [`xmcl-keystone-ui/src/components/AppLocalCollectionList.vue#L242`](../xmcl-keystone-ui/src/components/AppLocalCollectionList.vue#L242) |
 | `local-collection-new` | [`xmcl-keystone-ui/src/components/AppLocalCollectionList.vue#L264`](../xmcl-keystone-ui/src/components/AppLocalCollectionList.vue#L264) |
 | `login-authority` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L25`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L25) |
+| `login-offline-hint` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L112`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L112) |
 | `login-password` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L74`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L74) |
-| `login-submit` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L130`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L130) |
+| `login-submit` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L142`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L142) |
 | `login-username` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L36`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L36)<br>[`xmcl-keystone-ui/src/components/UserLoginForm.vue#L56`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L56) |
 | `market-auto-categorize` | [`xmcl-keystone-ui/src/views/Mod.vue#L85`](../xmcl-keystone-ui/src/views/Mod.vue#L85) |
 | `market-detail-collection-menu` | [`xmcl-keystone-ui/src/components/MarketProjectDetail.vue#L60`](../xmcl-keystone-ui/src/components/MarketProjectDetail.vue#L60) |
@@ -208,7 +214,7 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `market-page-size` | [`xmcl-keystone-ui/src/components/MarketFilterPanel.vue#L81`](../xmcl-keystone-ui/src/components/MarketFilterPanel.vue#L81) |
 | `market-toggle-collapse-all` | [`xmcl-keystone-ui/src/views/Mod.vue#L72`](../xmcl-keystone-ui/src/views/Mod.vue#L72) |
 | `me-user-switcher` | [`xmcl-keystone-ui/src/components/UserAccountSwitcher.vue#L16`](../xmcl-keystone-ui/src/components/UserAccountSwitcher.vue#L16) |
-| `microsoft-error-help` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L181`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L181) |
+| `microsoft-error-help` | [`xmcl-keystone-ui/src/components/UserLoginForm.vue#L193`](../xmcl-keystone-ui/src/components/UserLoginForm.vue#L193) |
 | `minecraft-friends-accepted-list` | [`xmcl-keystone-ui/src/views/AppMinecraftFriendsDialog.vue#L140`](../xmcl-keystone-ui/src/views/AppMinecraftFriendsDialog.vue#L140) |
 | `minecraft-friends-add-button` | [`xmcl-keystone-ui/src/views/AppMinecraftFriendsDialog.vue#L68`](../xmcl-keystone-ui/src/views/AppMinecraftFriendsDialog.vue#L68) |
 | `minecraft-friends-add-input` | [`xmcl-keystone-ui/src/views/AppMinecraftFriendsDialog.vue#L58`](../xmcl-keystone-ui/src/views/AppMinecraftFriendsDialog.vue#L58) |
@@ -268,7 +274,13 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `p2p-login-provider-google` | [`xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L108`](../xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L108) |
 | `p2p-login-provider-microsoft` | [`xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L62`](../xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L62) |
 | `p2p-login-provider-modrinth` | [`xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L85`](../xmcl-keystone-ui/src/views/AppMultiplayerLoginDialog.vue#L85) |
+| `private-route-auth-key` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L214`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L214) |
+| `private-route-error` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L138`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L138) |
+| `private-route-host` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L195`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L195) |
+| `private-route-port` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L204`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L204) |
 | `refresh-all-servers` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L54`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L54) |
+| `reopen-private-route-auth` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L225`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L225) |
+| `reset-private-route-auth` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L234`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L234) |
 | `resource-pack-drag-handle` | [`xmcl-keystone-ui/src/views/ResourcePackItem.vue#L24`](../xmcl-keystone-ui/src/views/ResourcePackItem.vue#L24) |
 | `resource-pack-item` | [`xmcl-keystone-ui/src/views/ResourcePackItem.vue#L3`](../xmcl-keystone-ui/src/views/ResourcePackItem.vue#L3) |
 | `restore-backup-btn` | [`xmcl-keystone-ui/src/views/SettingBackup.vue#L43`](../xmcl-keystone-ui/src/views/SettingBackup.vue#L43) |
@@ -287,7 +299,7 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `servers-quick-connect` | [`xmcl-keystone-ui/src/views/Servers.vue#L52`](../xmcl-keystone-ui/src/views/Servers.vue#L52) |
 | `settings-check-update` | [`xmcl-keystone-ui/src/views/SettingUpdate.vue#L28`](../xmcl-keystone-ui/src/views/SettingUpdate.vue#L28) |
 | `settings-page` | [`xmcl-keystone-ui/src/views/Setting.vue#L2`](../xmcl-keystone-ui/src/views/Setting.vue#L2) |
-| `settings-proxy-host` | [`xmcl-keystone-ui/src/views/SettingNetwork.vue#L37`](../xmcl-keystone-ui/src/views/SettingNetwork.vue#L37) |
+| `settings-proxy-host` | [`xmcl-keystone-ui/src/views/SettingNetwork.vue#L74`](../xmcl-keystone-ui/src/views/SettingNetwork.vue#L74) |
 | `setup-account` | [`xmcl-keystone-ui/src/views/SetupAccount.vue#L3`](../xmcl-keystone-ui/src/views/SetupAccount.vue#L3) |
 | `setup-account-add` | [`xmcl-keystone-ui/src/views/SetupAccount.vue#L22`](../xmcl-keystone-ui/src/views/SetupAccount.vue#L22) |
 | `setup-account-skip` | [`xmcl-keystone-ui/src/views/SetupAccount.vue#L33`](../xmcl-keystone-ui/src/views/SetupAccount.vue#L33) |
@@ -299,6 +311,7 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `setup-root` | [`xmcl-keystone-ui/src/views/Setup.vue#L5`](../xmcl-keystone-ui/src/views/Setup.vue#L5) |
 | `shader-lang-translate-dialog` | [`xmcl-keystone-ui/src/views/ShaderPackLangTranslateDialog.vue#L10`](../xmcl-keystone-ui/src/views/ShaderPackLangTranslateDialog.vue#L10) |
 | `sidebar-account-menu` | [`xmcl-keystone-ui/src/views/AppSideBarAccountMenu.vue#L12`](../xmcl-keystone-ui/src/views/AppSideBarAccountMenu.vue#L12) |
+| `stop-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L132`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L132) |
 | `store-install` | [`xmcl-keystone-ui/src/components/StoreProjectHeader.vue#L47`](../xmcl-keystone-ui/src/components/StoreProjectHeader.vue#L47) |
 | `store-page` | [`xmcl-keystone-ui/src/views/Store.vue#L3`](../xmcl-keystone-ui/src/views/Store.vue#L3) |
 | `store-project-card` | [`xmcl-keystone-ui/src/components/StoreExploreCardModern.vue#L4`](../xmcl-keystone-ui/src/components/StoreExploreCardModern.vue#L4) |

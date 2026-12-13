@@ -1936,6 +1936,24 @@ server:
   launchClient: Launch client instead
   launchPinned: Pinned
   launchTargetHint: This instance launches straight into the pinned server. Switch back to the client?
+  privateRoute: Private line
+  privateRouteActive: 'Private line ready: {host}:{port}'
+  privateRoutePreparing: Preparing the private line…
+  privateRouteAuth: Sign in to Tailscale in the browser and accept the server-sharing invitation, then return here.
+  privateRouteAuthKey: One-time auth key (optional)
+  privateRouteAuthKeyHint: Enter only for first-time enrollment; it is not saved. The device joins as the key's account. Existing local identity is not replaced, and Tailscale services must still be reachable.
+  privateRouteAuthUnavailable: The sign-in page is no longer available. Connect again to get a new link.
+  privateRouteConnect: Connect and launch
+  privateRouteHint: Use the server's Tailscale MagicDNS name or Tailscale IP. The original server entry is not changed.
+  privateRouteHost: Tailscale server host
+  privateRouteReopenAuth: Reopen sign-in page
+  privateRouteResetAuth: Reset sign-in
+  privateRouteResetConfirm: Reset
+  privateRouteResetHint: This stops the private line and deletes the saved Tailscale identity on this computer. You will need to sign in again.
+  privateRouteResetTitle: Reset Tailscale sign-in?
+  privateRouteStop: Stop private line
+  privateRouteTitle: Connect through a private line
+  privateRouteWaiting: Waiting for Tailscale sign-in…
   nameHint: Display name shown in the Multiplayer list
   pin: Pin server
   pinAfterSave: Pin as default launch target after save

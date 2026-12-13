@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - master
+      - main
+      - feat/tailscale-launcher-bridge
     paths:
       - 'xmcl-runtime/**'
       - 'xmcl-runtime-api/**'
@@ -25,6 +27,11 @@ jobs:
       with:
         node-version: 22
         cache: 'pnpm'
+    - name: Set up Go for Tailscale relay
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
+        cache-dependency-path: xmcl-electron-app/sidecar/tailscale-relay/go.sum
     - name: Cache Electron binaries
       uses: actions/cache@v5
       with:
@@ -52,6 +59,10 @@ jobs:
     - name: Test
       run: |
         pnpm vitest run --exclude 'packages/**'
+    - name: Test Tailscale relay helper
+      run: |
+        go test -race ./...
+      working-directory: xmcl-electron-app/sidecar/tailscale-relay
     - name: Build
       run: |
         pnpm run --prefix xmcl-keystone-ui build

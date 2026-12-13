@@ -1,5 +1,5 @@
 import { getRestoreGate } from '~/infra/restoreGate'
-import { type AddInstanceServerOptions, InstanceServerInfoServiceKey, type RemoveInstanceServerOptions, ServerInfoState, type UpdateInstanceServerOptions, getServerInfoKey, type InstanceServerInfoService as IInstanceServerInfoService, SharedState } from '@xmcl/runtime-api'
+import { type AddInstanceServerOptions, InstanceServerInfoServiceKey, type RemoveInstanceServerOptions, ServerInfoState, type UpdateInstanceServerOptions, formatServerAddress, getServerInfoKey, parseServerAddress, type InstanceServerInfoService as IInstanceServerInfoService, SharedState } from '@xmcl/runtime-api'
 import { readServerInfo, writeServerInfo, ServerInfo } from '@xmcl/game-data'
 import { FSWatcher } from 'chokidar'
 import { ensureDir, readFile, stat, writeFile } from 'fs-extra'
@@ -54,8 +54,13 @@ export class InstanceServerInfoService extends AbstractService implements IInsta
     const idx = findServerIndex(infos, host, port, name)
     if (idx < 0) return
     const target = infos[idx]
-    const nextIp = update.host !== undefined || update.port !== undefined
-      ? composeIp(update.host ?? splitIp(target.ip).host, update.port !== undefined ? update.port : splitIp(target.ip).port)
+    const address = parseServerAddress(target.ip) ?? { host: '' }
+    const hasPortUpdate = Object.prototype.hasOwnProperty.call(update, 'port')
+    const nextIp = update.host !== undefined || hasPortUpdate
+      ? formatServerAddress({
+        host: update.host ?? address.host,
+        port: hasPortUpdate ? update.port : address.port,
+      })
       : target.ip
     infos[idx] = buildServerInfo({
       name: update.name ?? target.name,
@@ -166,34 +171,18 @@ export class InstanceServerInfoService extends AbstractService implements IInsta
 function buildServerInfo(input: { name: string; host?: string; port?: number; ip?: string; icon?: string; acceptTextures?: 0 | 1 }): ServerInfo {
   const info = new ServerInfo()
   info.name = input.name ?? ''
-  info.ip = input.ip ?? composeIp(input.host ?? '', input.port)
+  info.ip = input.ip ?? formatServerAddress({ host: input.host ?? '', port: input.port })
   info.icon = input.icon ?? ''
   info.acceptTextures = input.acceptTextures ?? 0
   return info
 }
 
-function composeIp(host: string, port?: number): string {
-  if (!host) return ''
-  if (!port || port === 25565) return host
-  return `${host}:${port}`
-}
-
-function splitIp(ip: string): { host: string; port?: number } {
-  if (!ip) return { host: '' }
-  const v6 = /^\[([^\]]+)\](?::(\d+))?$/.exec(ip)
-  if (v6) return { host: v6[1], port: v6[2] ? Number(v6[2]) : undefined }
-  const idx = ip.lastIndexOf(':')
-  if (idx >= 0 && /^\d+$/.test(ip.slice(idx + 1))) {
-    return { host: ip.slice(0, idx), port: Number(ip.slice(idx + 1)) }
-  }
-  return { host: ip }
-}
-
 function findServerIndex(infos: ServerInfo[], host: string, port: number | undefined, name?: string): number {
+  const wantedHost = parseServerAddress(host)?.host ?? ''
   const wantedPort = port ?? 25565
   return infos.findIndex((s) => {
-    const parsed = splitIp(s.ip)
-    if (parsed.host !== host) return false
+    const parsed = parseServerAddress(s.ip) ?? { host: '' }
+    if (parsed.host !== wantedHost) return false
     if ((parsed.port ?? 25565) !== wantedPort) return false
     if (name !== undefined && s.name !== name) return false
     return true

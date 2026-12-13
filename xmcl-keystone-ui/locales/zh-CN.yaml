@@ -1927,6 +1927,24 @@ server:
   launchClient: 改为启动客户端
   launchPinned: 已固定
   launchTargetHint: 此实例会直接启动进入已固定的服务器，要切换回客户端吗？
+  privateRoute: 私密线路
+  privateRouteActive: '私密线路已就绪：{host}:{port}'
+  privateRoutePreparing: 正在准备私密线路…
+  privateRouteAuth: 请在浏览器中登录 Tailscale 并接受服务器共享邀请，然后返回此处。
+  privateRouteAuthKey: 一次性授权密钥（可选）
+  privateRouteAuthKeyHint: 仅首次加入时填写，不会保存；设备将使用密钥所属账户身份。已有本机身份时密钥不会替换它；仍需连接 Tailscale 服务。
+  privateRouteAuthUnavailable: 登录页已失效，请重新连接以获取新的登录链接。
+  privateRouteConnect: 连接并启动
+  privateRouteHint: 请填写服务器的 Tailscale MagicDNS 名称或 Tailscale IP；原服务器条目不会被修改。
+  privateRouteHost: Tailscale 服务器地址
+  privateRouteReopenAuth: 重新打开登录页
+  privateRouteResetAuth: 重置登录身份
+  privateRouteResetConfirm: 重置
+  privateRouteResetHint: 这会停止私密线路并删除本机保存的 Tailscale 身份，之后需要重新登录。
+  privateRouteResetTitle: 重置 Tailscale 登录身份？
+  privateRouteStop: 停止私密线路
+  privateRouteTitle: 通过私密线路连接
+  privateRouteWaiting: 等待 Tailscale 登录…
   pin: 固定服务器
   pinAfterSave: 保存后固定为默认启动目标
   pinnedHeader: 已固定：{name}

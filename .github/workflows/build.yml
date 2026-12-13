@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - main
     paths:
       - "xmcl-runtime/**"
       - "xmcl-runtime-api/**"
@@ -40,6 +41,10 @@ jobs:
         with:
           node-version: 22
           cache: "pnpm"
+      - name: Set up Go for Tailscale relay
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: xmcl-electron-app/sidecar/tailscale-relay/go.mod
       - name: Cache Electron binaries
         # Restored before `pnpm install` so the electron postinstall
         # (@electron/get) sees the cache and skips re-downloading the zip.
