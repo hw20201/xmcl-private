@@ -79,6 +79,23 @@ describe('real instance launch lifecycle', () => {
     h.kill.mockResolvedValue(undefined)
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  it('never falls back to a direct launch if a saved private route is unavailable', async () => {
+    const { useServerRoutes } = await import('./serverRoutes')
+    const { setPrivate } = useServerRoutes()
+    const server = { host: 'game.example.ts.net', port: 25566 }
+    const api = setup()
+    h.generate.mockImplementation(async () => ({ java: 'java', skipAssetsCheck: true, server }))
+    setPrivate('/isolated', server, true)
+    try {
+      // The test renderer has no native relay. A private launch must fail closed.
+      await expect(api.launch()).rejects.toThrow('Tailscale is unavailable')
+      expect(h.launch).not.toHaveBeenCalled()
+    } finally {
+      setPrivate('/isolated', server, false)
+    }
+    await api.launch()
+    expect(h.launch).toHaveBeenCalledWith(expect.objectContaining({ server }))
+  })
   it('abort and skips without state are safe', () => {
     const api = setup()
     expect(() => { api.abort(); api.skipAuthLib(); api.skipRefresh(); api.skipPermission() }).not.toThrow()

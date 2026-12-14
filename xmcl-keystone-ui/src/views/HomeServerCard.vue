@@ -6,7 +6,7 @@
     :text="address"
     :icons="[]"
     :refreshing="false"
-    :button="{ text: t('shared.refresh'), icon: 'refresh' }"
+    :button="privateRoute ? undefined : { text: t('shared.refresh'), icon: 'refresh' }"
     :addition-button="{ text: t('launch.launch'), icon: 'play_arrow', testid: 'server-card-play' }"
     @navigate="refresh"
     @navigate-addition="onPlay"
@@ -54,7 +54,10 @@
           </div>
         </div>
 
-        <div class="flex flex-col items-end flex-shrink-0">
+        <v-chip v-if="privateRoute" size="small" color="primary" prepend-icon="lan">
+          {{ t('server.privateNetwork') }}
+        </v-chip>
+        <div v-else class="flex flex-col items-end flex-shrink-0">
           <div
             class="server-card__signal"
             v-shared-tooltip="() => pingTooltip"
@@ -78,7 +81,7 @@
       </div>
 
       <!-- MOTD -->
-      <div v-if="hasDescription" class="text-xs text-medium-emphasis server-card__motd">
+      <div v-if="!privateRoute && hasDescription" class="text-xs text-medium-emphasis server-card__motd">
         <TextComponent :source="descriptionSource" />
       </div>
     </div>
@@ -92,6 +95,7 @@ import { kInstanceLaunch } from '@/composables/instanceLaunch'
 import { kInstanceServerInfo } from '@/composables/instanceServerInfo'
 import { useMinecraftProtocol } from '@/composables/protocol'
 import { useServerStatus } from '@/composables/serverStatus'
+import { useServerRoutes } from '@/composables/serverRoutes'
 import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
 import { parseServerAddress } from '@xmcl/runtime-api'
@@ -105,6 +109,7 @@ interface CardServer {
 
 const { t } = useI18n()
 const { instance } = injection(kInstance)
+const { isPrivate } = useServerRoutes()
 const { servers: datServers } = injection(kInstanceServerInfo)
 const { launch } = injection(kInstanceLaunch)
 
@@ -157,7 +162,8 @@ watch(candidates, (list) => {
 })
 
 const current = computed<CardServer>(() => candidates.value[selectedIndex.value] ?? { host: '' })
-const server = computed(() => ({ host: current.value.host, port: current.value.port }))
+const privateRoute = computed(() => isPrivate(instance.value?.path ?? '', current.value))
+const server = computed(() => privateRoute.value ? { host: '' } : current.value)
 const displayName = computed(() => current.value.name || current.value.host || '')
 const address = computed(() => formatAddress(current.value))
 // The card title is the server's name, falling back to its address, so each

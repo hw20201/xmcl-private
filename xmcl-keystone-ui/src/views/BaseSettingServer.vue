@@ -307,6 +307,7 @@ import { useSimpleDialog } from '@/composables/dialog'
 import { kInstance } from '@/composables/instance'
 import { kInstanceLaunch } from '@/composables/instanceLaunch'
 import { kInstanceServerInfo } from '@/composables/instanceServerInfo'
+import { connectPrivateServer, relayApi, useServerRoutes } from '@/composables/serverRoutes'
 import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
 import { InstanceServerInfoServiceKey, InstanceServiceKey, parseServerAddress, ServerInfoWithStatus } from '@xmcl/runtime-api'
@@ -319,10 +320,10 @@ const { launch } = injection(kInstanceLaunch)
 const { servers, removeServer } = injection(kInstanceServerInfo)
 const { editInstance } = useService(InstanceServiceKey)
 const { isLinked: isServersListLinked, link: linkServersList, unlink: unlinkServersList } = useService(InstanceServerInfoServiceKey)
-const { show: showEditDialog } = useDialog('instance-server-edit')
+const { show: showEditDialog, isShown: editingServer } = useDialog('instance-server-edit')
 
 const { path } = injection(kInstance)
-const relayApi = typeof tailscaleRelay === 'undefined' ? undefined : tailscaleRelay
+const { setPrivate } = useServerRoutes()
 const privateRouteDialog = ref(false)
 const privateHost = ref('')
 const privatePort = ref('25565')
@@ -365,20 +366,12 @@ async function connectPrivateRoute() {
   privateAuthRequired.value = false
   privateError.value = ''
   try {
-    let authKey = privateAuthKey.value.trim()
+    const pendingRelay = connectPrivateServer({ host: privateHost.value.trim(), port: Number(privatePort.value) }, privateAuthKey.value)
     privateAuthKey.value = ''
-    const pendingRelay = relayApi.start({
-      host: privateHost.value.trim(),
-      port: Number(privatePort.value),
-      ...(authKey ? { authKey } : {}),
-    })
-    authKey = ''
-    const relay = await pendingRelay
+    const server = await pendingRelay
     if (attempt !== privateAttempt) return
-    privateAuthKey.value = ''
-    privateRelay.value = relay
     privateRouteDialog.value = false
-    await launch('client', { server: { host: '127.0.0.1', port: relay.localPort } })
+    await launch('client', { server })
   } catch (error) {
     if (attempt !== privateAttempt) return
     const message = error instanceof Error ? error.message : String(error)
@@ -453,7 +446,7 @@ function applyPrivateState(status: Awaited<ReturnType<typeof tailscaleRelay.stat
   privateError.value = status.error ?? ''
   privateAuthUrl.value = status.active && status.connecting ? status.authUrl ?? '' : ''
   privateAuthRequired.value = !!privateAuthUrl.value
-  if (privateAuthRequired.value) {
+  if (privateAuthRequired.value && !editingServer.value) {
     privateHost.value = status.host ?? ''
     privatePort.value = String(status.port ?? 25565)
     privateRouteDialog.value = true
@@ -559,11 +552,12 @@ function onEdit(s: ServerInfoWithStatus) {
 async function onRemove(s: ServerInfoWithStatus, index: number) {
   if (!instance.value) return
   const parsed = parseServerAddress(s.ip) ?? { host: '' }
+  const instancePath = instance.value.path
   if (parsed.host && isRowPinned(s)) {
     await editInstance({ instancePath: instance.value.path, server: null })
   }
   await removeServer({
-    instancePath: instance.value.path,
+    instancePath,
     host: parsed.host,
     port: parsed.port,
     name: s.name || undefined,
@@ -572,6 +566,7 @@ async function onRemove(s: ServerInfoWithStatus, index: number) {
     // that have an empty `ip`.
     index,
   })
+  setPrivate(instancePath, parsed, false)
 }
 
 async function bindAsUpstream() {

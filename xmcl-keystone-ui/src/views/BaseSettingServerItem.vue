@@ -33,6 +33,9 @@
         <span class="server-row__name truncate">
           {{ server.name || server.ip }}
         </span>
+        <v-chip v-if="privateRoute" size="x-small" color="primary" prepend-icon="lan">
+          {{ t('server.privateNetwork') }}
+        </v-chip>
         <v-chip
           v-if="pinned"
           size="x-small"
@@ -45,7 +48,7 @@
       </div>
       <div class="server-row__motd truncate">
         <TextComponent
-          v-if="hasDescription"
+          v-if="!privateRoute && hasDescription"
           :source="descriptionSource"
         />
         <span v-else class="text-gray-500">{{ server.ip }}</span>
@@ -53,7 +56,7 @@
     </div>
 
     <!-- Status: player count + ping bars (Minecraft-style) -->
-    <div class="flex flex-col items-end justify-center gap-1 flex-shrink-0">
+    <div v-if="!privateRoute" class="flex flex-col items-end justify-center gap-1 flex-shrink-0">
       <div
         class="server-row__signal"
         v-shared-tooltip="() => pingTooltip"
@@ -107,6 +110,7 @@ import TextComponent from '@/components/TextComponent'
 import { kInstance } from '@/composables/instance'
 import { useMinecraftProtocol } from '@/composables/protocol'
 import { useServerStatus } from '@/composables/serverStatus'
+import { useServerRoutes } from '@/composables/serverRoutes'
 import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
 import { parseServerAddress, ServerInfoWithStatus } from '@xmcl/runtime-api'
@@ -127,14 +131,16 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { instance } = injection(kInstance)
+const { isPrivate } = useServerRoutes()
 
 const parsed = computed(() => parseServerAddress(props.server.ip) ?? { host: '', port: undefined })
-const serverRef = computed(() => ({ host: parsed.value.host, port: parsed.value.port }))
+const privateRoute = computed(() => isPrivate(instance.value?.path ?? '', parsed.value))
+const serverRef = computed(() => privateRoute.value ? { host: '' } : parsed.value)
 const protocol = useMinecraftProtocol(computed(() => instance.value?.runtime.minecraft))
 const { status, refresh, refreshIfStale } = useServerStatus(serverRef, protocol)
 
 onMounted(() => {
-  if (parsed.value.host) {
+  if (parsed.value.host && !privateRoute.value) {
     refreshIfStale()
   }
 })
@@ -143,7 +149,7 @@ onMounted(() => {
 // report completion so the parent can clear its aggregate loading state.
 watch(() => props.refreshToken, async (v, old) => {
   if (v === undefined || v === old) return
-  if (parsed.value.host) {
+  if (parsed.value.host && !privateRoute.value) {
     await refresh()
   }
   emit('refreshed')

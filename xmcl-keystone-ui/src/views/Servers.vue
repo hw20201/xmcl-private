@@ -33,6 +33,18 @@
           hide-details
           @update:model-value="select"
         />
+        <v-btn
+          block
+          class="mt-3"
+          variant="tonal"
+          color="primary"
+          prepend-icon="add"
+          data-testid="servers-add"
+          :disabled="!path"
+          @click="showEditDialog({ instancePath: path })"
+        >
+          {{ t('server.addServer') }}
+        </v-btn>
       </div>
 
       <div class="mt-4 px-1">
@@ -74,6 +86,7 @@
 </template>
 
 <script lang="ts" setup>
+import { useDialog } from '@/composables/dialog'
 import { kInstance } from '@/composables/instance'
 import { kInstanceLaunch } from '@/composables/instanceLaunch'
 import { useNotifier } from '@/composables/notifier'
@@ -84,6 +97,7 @@ import BaseSettingServer from './BaseSettingServer.vue'
 import HomeServerCard from './HomeServerCard.vue'
 
 const { t } = useI18n()
+const { show: showEditDialog } = useDialog('instance-server-edit')
 const { notify } = useNotifier()
 const { instances, path, select } = injection(kInstance)
 const { launch, launching } = injection(kInstanceLaunch)

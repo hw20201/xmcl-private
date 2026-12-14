@@ -7,12 +7,17 @@ import { injection } from '@/util/inject'
 import { kInstances } from './instances'
 import { Instance } from '@xmcl/instance'
 import { useMinecraftProtocol } from './protocol'
+import { useServerRoutes } from './serverRoutes'
 
 export const kServerStatusCache: InjectionKey<Ref<Record<string, ServerStatus>>> = Symbol('ServerStatusCache')
 
 export function useInstanceServerStatus(instance: Ref<Instance | undefined>) {
   const protocol = useMinecraftProtocol(computed(() => instance.value?.runtime.minecraft))
-  return useServerStatus(computed(() => instance.value?.server ?? { host: '' }), protocol)
+  const { isPrivate } = useServerRoutes()
+  return useServerStatus(computed(() => {
+    const current = instance.value
+    return current?.server && !isPrivate(current.path, current.server) ? current.server : { host: '' }
+  }), protocol)
 }
 
 export function useServerStatusCache() {

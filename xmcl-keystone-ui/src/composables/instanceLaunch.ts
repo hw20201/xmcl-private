@@ -19,6 +19,7 @@ import { InjectionKey, Ref } from 'vue'
 import { useGlobalSettings, useSettingsState } from './setting'
 import { javaVendors } from './java'
 import { useDialog } from './dialog'
+import { connectPrivateServer, useServerRoutes } from './serverRoutes'
 import { findJavaRuntimeUpdate, promptJavaUpdate } from './javaUpdate'
 import {
   javaUpdateGeneration,
@@ -60,6 +61,7 @@ export function useInstanceLaunch(
   globalState: ReturnType<typeof useSettingsState>,
   mods: Ref<ModFile[]>,
 ) {
+  const { isPrivate } = useServerRoutes()
   const { refreshUser } = useService(UserServiceKey)
   const {
     getJavaState, refreshLocalJava, removeJava, flushJavaUpdate,
@@ -507,6 +509,13 @@ export function useInstanceLaunch(
         }
       }
 
+      // Resolve both pinned and explicitly selected destinations at the last
+      // common step, without persisting a temporary port in the instance.
+      if (state.aborted) return
+      if (options.server && isPrivate(instancePath, options.server)) {
+        options.server = await connectPrivateServer(options.server, '', state.controllers.launching?.signal)
+        if (state.aborted) return
+      }
       assignStatus(token, 'spawning-process', undefined, state)
       console.log('spawning process')
 

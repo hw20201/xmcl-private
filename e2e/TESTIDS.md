@@ -6,7 +6,7 @@ This file is the contract between the launcher UI in `xmcl-keystone-ui/` and the
 
 If the anchor you need is not here, add a `data-testid="…"` attribute to the corresponding Vue component, then re-run `pnpm gen:testids`.
 
-**Total anchors:** 329 (in 331 Vue files)
+**Total anchors:** 334 (in 331 Vue files)
 
 | Test ID | Defined in |
 |---|---|
@@ -172,12 +172,12 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `instance-repair-rescan` | [`xmcl-keystone-ui/src/views/AppInstanceRepairDialog.vue#L842`](../xmcl-keystone-ui/src/views/AppInstanceRepairDialog.vue#L842) |
 | `instance-repair-run` | [`xmcl-keystone-ui/src/views/AppInstanceRepairDialog.vue#L861`](../xmcl-keystone-ui/src/views/AppInstanceRepairDialog.vue#L861) |
 | `instance-server-edit-dialog` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L3`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L3) |
-| `instance-server-edit-host` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L79`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L79) |
-| `instance-server-edit-name` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L66`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L66) |
-| `instance-server-edit-pin` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L102`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L102) |
-| `instance-server-edit-port` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L91`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L91) |
-| `instance-server-edit-remove` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L124`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L124) |
-| `instance-server-edit-save` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L143`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L143) |
+| `instance-server-edit-host` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L101`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L101) |
+| `instance-server-edit-name` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L86`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L86) |
+| `instance-server-edit-pin` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L153`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L153) |
+| `instance-server-edit-port` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L117`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L117) |
+| `instance-server-edit-remove` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L179`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L179) |
+| `instance-server-edit-save` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L199`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L199) |
 | `instance-theme-card` | [`xmcl-keystone-ui/src/views/BaseSetting.vue#L363`](../xmcl-keystone-ui/src/views/BaseSetting.vue#L363)<br>[`xmcl-keystone-ui/src/views/BaseSettingAppearance.vue#L3`](../xmcl-keystone-ui/src/views/BaseSettingAppearance.vue#L3) |
 | `java-import` | [`xmcl-keystone-ui/src/components/JavaActions.vue#L18`](../xmcl-keystone-ui/src/components/JavaActions.vue#L18) |
 | `java-installer-close` | [`xmcl-keystone-ui/src/views/SettingJavaInstaller.vue#L61`](../xmcl-keystone-ui/src/views/SettingJavaInstaller.vue#L61) |
@@ -188,7 +188,7 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `launch-button-play` | [`xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L46`](../xmcl-keystone-ui/src/views/HomeLaunchButton.vue#L46) |
 | `launch-private-route` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L103`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L103) |
 | `launch-target-client` | [`xmcl-keystone-ui/src/views/BaseSettingServer.vue#L113`](../xmcl-keystone-ui/src/views/BaseSettingServer.vue#L113) |
-| `launch-target-server` | [`xmcl-keystone-ui/src/views/BaseSettingServerItem.vue#L41`](../xmcl-keystone-ui/src/views/BaseSettingServerItem.vue#L41) |
+| `launch-target-server` | [`xmcl-keystone-ui/src/views/BaseSettingServerItem.vue#L44`](../xmcl-keystone-ui/src/views/BaseSettingServerItem.vue#L44) |
 | `launch-to-server` | [`xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L184`](../xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L184) |
 | `launch-to-world` | [`xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L231`](../xmcl-keystone-ui/src/views/HomeLaunchButtonMenuList.vue#L231) |
 | `local-collection-corrupted` | [`xmcl-keystone-ui/src/components/AppLocalCollectionList.vue#L45`](../xmcl-keystone-ui/src/components/AppLocalCollectionList.vue#L45) |
@@ -292,11 +292,16 @@ If the anchor you need is not here, add a `data-testid="…"` attribute to the c
 | `save-world-map-legend` | [`xmcl-keystone-ui/src/components/SaveWorldMap.vue#L70`](../xmcl-keystone-ui/src/components/SaveWorldMap.vue#L70) |
 | `save-world-map-paste` | [`xmcl-keystone-ui/src/components/SaveWorldMap.vue#L116`](../xmcl-keystone-ui/src/components/SaveWorldMap.vue#L116) |
 | `save-world-map-place-bar` | [`xmcl-keystone-ui/src/components/SaveWorldMap.vue#L155`](../xmcl-keystone-ui/src/components/SaveWorldMap.vue#L155) |
+| `server-network-auth-key` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L135`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L135) |
+| `server-network-join` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L212`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L212) |
+| `server-network-private` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L30`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L30) |
+| `server-network-public` | [`xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L27`](../xmcl-keystone-ui/src/views/AppJoinServerDialog.vue#L27) |
 | `server-upstream-update-row` | [`xmcl-keystone-ui/src/views/HomeFooterCard.vue#L92`](../xmcl-keystone-ui/src/views/HomeFooterCard.vue#L92) |
+| `servers-add` | [`xmcl-keystone-ui/src/views/Servers.vue#L42`](../xmcl-keystone-ui/src/views/Servers.vue#L42) |
 | `servers-instance-select` | [`xmcl-keystone-ui/src/views/Servers.vue#L26`](../xmcl-keystone-ui/src/views/Servers.vue#L26) |
 | `servers-page` | [`xmcl-keystone-ui/src/views/Servers.vue#L3`](../xmcl-keystone-ui/src/views/Servers.vue#L3) |
-| `servers-quick-address` | [`xmcl-keystone-ui/src/views/Servers.vue#L44`](../xmcl-keystone-ui/src/views/Servers.vue#L44) |
-| `servers-quick-connect` | [`xmcl-keystone-ui/src/views/Servers.vue#L52`](../xmcl-keystone-ui/src/views/Servers.vue#L52) |
+| `servers-quick-address` | [`xmcl-keystone-ui/src/views/Servers.vue#L56`](../xmcl-keystone-ui/src/views/Servers.vue#L56) |
+| `servers-quick-connect` | [`xmcl-keystone-ui/src/views/Servers.vue#L64`](../xmcl-keystone-ui/src/views/Servers.vue#L64) |
 | `settings-check-update` | [`xmcl-keystone-ui/src/views/SettingUpdate.vue#L28`](../xmcl-keystone-ui/src/views/SettingUpdate.vue#L28) |
 | `settings-page` | [`xmcl-keystone-ui/src/views/Setting.vue#L2`](../xmcl-keystone-ui/src/views/Setting.vue#L2) |
 | `settings-proxy-host` | [`xmcl-keystone-ui/src/views/SettingNetwork.vue#L74`](../xmcl-keystone-ui/src/views/SettingNetwork.vue#L74) |

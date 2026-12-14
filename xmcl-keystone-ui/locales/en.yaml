@@ -1918,6 +1918,20 @@ server:
   quickConnect: Quick Connect
   instance: Instance
   addServer: Add Server
+  networkType: Connection type
+  publicNetwork: Public
+  privateNetwork: Private
+  privateAddressHint: Use the Tailscale IP or full .ts.net name from the server owner
+  privateKey: One-time Tailscale auth key (optional)
+  privateKeyHint: Paste the owner's key for first-time setup. The key is never saved. Leave blank to reuse your identity or sign in via browser.
+  privateUnavailable: This build has no built-in Tailscale support. Use XMCL with private networking.
+  privateIdentityActive: This server already has a private line. The new key was not used. Leave the key blank and try again to reuse the current identity.
+  privateRouteBusy: Another server is using the private line. Stop it in the server list before joining this server.
+  privateFailed: Could not connect. Check the Tailscale address, auth key and active private line, then retry.
+  privateInvalidHost: Enter a valid Tailscale IP or full .ts.net name
+  invalidPort: Enter a whole number from 1 to 65535
+  saveAndJoin: Save and join
+  savedLaunchFailed: Server saved. Game launch failed. Check your instance settings and try joining again.
   address: Server Address
   addressHint: e.g. mc.hypixel.net
   bindUpstream: Bind as upstream

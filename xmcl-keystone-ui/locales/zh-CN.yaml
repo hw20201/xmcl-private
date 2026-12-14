@@ -1908,7 +1908,26 @@ localCollection:
   addSelectedMods: 添加 {count} 个模组
 server:
   acceptingMinecraftVersion: 接受 Minecraft 版本
+  connect: 连接
+  connectServer: 连接服务器
+  connectServerSubtitle: 添加或加入服务器
+  quickConnect: 快速连接
+  instance: 游戏实例
   addServer: 添加服务器
+  networkType: 连接方式
+  publicNetwork: 公网
+  privateNetwork: 内网
+  privateAddressHint: 填写服主提供的 Tailscale IP 或完整的 .ts.net 域名
+  privateKey: TS 一次性授权密钥（可选）
+  privateKeyHint: 首次加入时粘贴服主发的密钥，授权后不保存密钥。已授权可留空，首次留空将打开浏览器登录。
+  privateUnavailable: 当前版本不支持内置 Tailscale，请使用带私密线路的 XMCL。
+  privateIdentityActive: 此服务器已有私密线路，未使用新密钥。要沿用当前身份，请留空密钥并重新加入。
+  privateRouteBusy: 另一台服务器正在使用私密线路。请先在服务器列表中停止该线路，再加入此服务器。
+  privateFailed: 内网连接失败，请检查地址、授权密钥和当前私密线路后重试。
+  privateInvalidHost: 请输入有效的 Tailscale IP 或完整的 .ts.net 域名
+  invalidPort: 端口应为 1 到 65535 之间的整数
+  saveAndJoin: 保存并加入
+  savedLaunchFailed: 已保存服务器，游戏启动失败。请检查实例设置后重新加入。
   address: 服务器地址
   addressHint: 例如 mc.hypixel.net
   bindUpstream: 绑定为上游
