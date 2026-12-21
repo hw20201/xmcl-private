@@ -106,6 +106,19 @@
           {{ t('server.privateRoute') }}
         </v-btn>
         <v-btn
+          v-if="yltpApi"
+          size="x-small"
+          variant="text"
+          color="primary"
+          prepend-icon="vpn_key"
+          :disabled="yltpConnecting"
+          :loading="yltpConnecting"
+          data-testid="launch-yltp-route"
+          @click="openYltpRoute"
+        >
+          {{ t('server.yltpRoute') }}
+        </v-btn>
+        <v-btn
           size="x-small"
           variant="text"
           color="grey"
@@ -137,6 +150,28 @@
     </div>
     <p v-if="privateError && !privateRouteDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="private-route-error">
       {{ privateError }}
+    </p>
+
+    <div
+      v-if="yltpStatus?.active"
+      class="px-4 pb-3 flex items-center justify-between gap-2"
+      data-testid="yltp-route-status"
+    >
+      <span class="text-xs" :class="yltpError ? 'text-warning' : 'text-green-500'">
+        {{ yltpStatus.connecting ? t('server.privateRoutePreparing') : t('server.yltpReady', { role: yltpStatus.role, endpoint: yltpStatus.endpoint || `127.0.0.1:${yltpStatus.localPort}` }) }}
+      </span>
+      <v-btn
+        size="x-small"
+        variant="text"
+        color="error"
+        data-testid="stop-yltp-route"
+        @click="stopYltp"
+      >
+        {{ t('server.yltpStop') }}
+      </v-btn>
+    </div>
+    <p v-if="yltpError && !yltpDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="yltp-route-error">
+      {{ yltpError }}
     </p>
   </SettingCard>
 
@@ -295,6 +330,81 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <v-dialog v-model="yltpDialog" width="520" scrollable :persistent="yltpConnecting">
+    <v-card>
+      <v-card-item>
+        <template #prepend>
+          <v-avatar color="primary" variant="tonal">
+            <v-icon>vpn_key</v-icon>
+          </v-avatar>
+        </template>
+        <v-card-title class="text-base font-medium">
+          {{ t('server.yltpTitle') }}
+        </v-card-title>
+      </v-card-item>
+      <v-card-text class="pt-0">
+        <p class="mb-4 text-sm opacity-80">{{ t('server.yltpHint') }}</p>
+        <div class="mb-4 flex items-center gap-2">
+          <span class="text-sm">{{ t('server.yltpRole') }}</span>
+          <v-btn-toggle v-model="yltpRole" mandatory density="compact" variant="tonal" divided>
+            <v-btn value="client" size="small" data-testid="yltp-role-client">{{ t('server.yltpClientRole') }}</v-btn>
+            <v-btn value="server" size="small" data-testid="yltp-role-server">{{ t('server.yltpServerRole') }}</v-btn>
+          </v-btn-toggle>
+        </div>
+        <template v-if="yltpRole === 'client'">
+          <v-text-field v-model="yltpServerHost" :label="t('server.yltpServerHost')" :disabled="yltpConnecting" autocomplete="off" data-testid="yltp-server-host" />
+          <div class="flex gap-2">
+            <v-text-field v-model="yltpServerPort" type="number" min="1" max="65535" :label="t('server.yltpServerPort')" :disabled="yltpConnecting" />
+            <v-text-field v-model="yltpLocalPort" type="number" min="1" max="65535" :label="t('server.yltpLocalPort')" :disabled="yltpConnecting" />
+          </div>
+          <div class="flex gap-2">
+            <v-text-field v-model="yltpPortStart" type="number" min="1" max="65535" :label="t('server.yltpPortStart')" :disabled="yltpConnecting" />
+            <v-text-field v-model="yltpPortEnd" type="number" min="1" max="65535" :label="t('server.yltpPortEnd')" :disabled="yltpConnecting" />
+            <v-text-field v-model="yltpUpMbps" type="number" min="1" max="1000" :label="t('server.yltpUpMbps')" :disabled="yltpConnecting" />
+          </div>
+        </template>
+        <template v-else>
+          <v-text-field v-model="yltpListen" :label="t('server.yltpListen')" :disabled="yltpConnecting" autocomplete="off" data-testid="yltp-listen" />
+          <div class="flex gap-2">
+            <v-text-field v-model="yltpTargetHost" :label="t('server.yltpTarget')" :disabled="yltpConnecting" autocomplete="off" />
+            <v-text-field v-model="yltpTargetPort" type="number" min="1" max="65535" :label="t('server.port')" :disabled="yltpConnecting" />
+          </div>
+          <p class="mb-2 text-xs text-medium-emphasis">{{ t('server.yltpServerAlreadyRunningHint') }}</p>
+        </template>
+        <v-text-field
+          v-model="yltpKey"
+          type="password"
+          :label="t('server.yltpKey')"
+          :hint="t('server.yltpSecureStorageHint')"
+          persistent-hint
+          :disabled="yltpConnecting"
+          autocomplete="new-password"
+          data-testid="yltp-key"
+        />
+        <v-checkbox v-model="yltpRememberKey" :label="t('server.yltpRememberKey')" density="compact" hide-details :disabled="yltpConnecting" />
+        <p v-if="yltpError" class="mt-2 text-sm text-error" role="alert">{{ yltpError }}</p>
+      </v-card-text>
+      <v-card-actions class="px-4 pb-4">
+        <v-btn variant="text" :disabled="yltpConnecting" @click="cancelYltpRoute">
+          {{ yltpConnecting ? t('shared.cancel') : t('shared.close') }}
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          color="primary"
+          variant="flat"
+          rounded="pill"
+          prepend-icon="vpn_key"
+          :loading="yltpConnecting"
+          :disabled="yltpConnecting"
+          data-testid="start-yltp-route"
+          @click="startYltp"
+        >
+          {{ yltpRole === 'client' ? t('server.yltpStartClient') : t('server.yltpStartServer') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script lang="ts" setup>
@@ -307,7 +417,7 @@ import { useSimpleDialog } from '@/composables/dialog'
 import { kInstance } from '@/composables/instance'
 import { kInstanceLaunch } from '@/composables/instanceLaunch'
 import { kInstanceServerInfo } from '@/composables/instanceServerInfo'
-import { connectPrivateServer, relayApi, useServerRoutes } from '@/composables/serverRoutes'
+import { connectPrivateServer, connectYltpServer, relayApi, yltpApi, useServerRoutes } from '@/composables/serverRoutes'
 import { vSharedTooltip } from '@/directives/sharedTooltip'
 import { injection } from '@/util/inject'
 import { InstanceServerInfoServiceKey, InstanceServiceKey, parseServerAddress, ServerInfoWithStatus } from '@xmcl/runtime-api'
@@ -467,6 +577,107 @@ onUnmounted(() => {
   privateAttempt++
   privateAuthKey.value = ''
   removeStateListener?.()
+})
+
+const yltpDialog = ref(false)
+const yltpRole = ref<'client' | 'server'>('client')
+const yltpServerHost = ref('k7m4q9.wuh30617.dpdns.org')
+const yltpServerPort = ref('39565')
+const yltpPortStart = ref('39500')
+const yltpPortEnd = ref('39599')
+const yltpLocalPort = ref('25566')
+const yltpUpMbps = ref('4')
+const yltpListen = ref(':39565')
+const yltpTargetHost = ref('127.0.0.1')
+const yltpTargetPort = ref('25565')
+const yltpKey = ref('')
+const yltpRememberKey = ref(false)
+const yltpConnecting = ref(false)
+const yltpError = ref('')
+const yltpStatus = ref<Awaited<ReturnType<typeof yltpRelay.status>> | undefined>(undefined)
+let yltpAttempt = 0
+
+function openYltpRoute() {
+  if (yltpConnecting.value) return
+  yltpKey.value = ''
+  yltpError.value = yltpStatus.value?.error ?? ''
+  yltpDialog.value = true
+}
+
+function applyYltpState(status: Awaited<ReturnType<typeof yltpRelay.status>>) {
+  yltpStatus.value = status.active ? status : undefined
+  yltpError.value = status.error ?? ''
+}
+
+async function startYltp() {
+  if (!yltpApi || yltpConnecting.value) return
+  const attempt = ++yltpAttempt
+  yltpConnecting.value = true
+  yltpError.value = ''
+  try {
+    if (yltpRole.value === 'client') {
+      const server = await connectYltpServer({
+        serverHost: yltpServerHost.value.trim(),
+        serverPort: Number(yltpServerPort.value),
+        localPort: Number(yltpLocalPort.value),
+        portStart: Number(yltpPortStart.value),
+        portEnd: Number(yltpPortEnd.value),
+        upMbps: Number(yltpUpMbps.value),
+      }, yltpKey.value, yltpRememberKey.value)
+      if (attempt !== yltpAttempt) return
+      yltpDialog.value = false
+      await launch('client', { server })
+    } else {
+      const status = await yltpApi.start({
+        role: 'server',
+        listen: yltpListen.value.trim(),
+        target: `${yltpTargetHost.value.trim()}:${yltpTargetPort.value.trim()}`,
+        ...(yltpKey.value.trim() ? { key: yltpKey.value.trim() } : {}),
+        rememberKey: yltpRememberKey.value,
+      })
+      if (attempt !== yltpAttempt) return
+      if (!status.active) throw new Error('YLTP server relay is not ready')
+      yltpDialog.value = false
+    }
+  } catch (error) {
+    if (attempt === yltpAttempt) {
+      yltpError.value = error instanceof Error ? error.message : String(error)
+      yltpDialog.value = true
+    }
+  } finally {
+    yltpKey.value = ''
+    if (attempt === yltpAttempt) yltpConnecting.value = false
+  }
+}
+
+async function cancelYltpRoute() {
+  const connecting = yltpConnecting.value
+  yltpAttempt++
+  yltpConnecting.value = false
+  yltpKey.value = ''
+  yltpDialog.value = false
+  yltpError.value = ''
+  if (connecting) await stopYltp()
+}
+
+async function stopYltp() {
+  yltpAttempt++
+  yltpConnecting.value = false
+  try {
+    await yltpApi?.stop()
+  } catch (error) {
+    yltpError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+const removeYltpStateListener = yltpApi?.onState(applyYltpState)
+onMounted(() => {
+  yltpApi?.status().then(applyYltpState).catch(() => undefined)
+})
+onUnmounted(() => {
+  yltpAttempt++
+  yltpKey.value = ''
+  removeYltpStateListener?.()
 })
 
 const { data: isServersListLinkedCache, mutate: mutateServersLinked } = useSWRV(

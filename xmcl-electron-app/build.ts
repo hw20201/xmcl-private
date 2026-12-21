@@ -4,6 +4,7 @@ import { createHash } from 'crypto'
 import { Configuration, Platform, build as electronBuilder } from 'electron-builder'
 import { BuildOptions, build as esbuild } from 'esbuild'
 import { buildTailscaleRelay } from './build/tailscaleRelay'
+import { buildYltpSidecars } from './build/yltpSidecar'
 import { createReadStream, createWriteStream, existsSync } from 'fs'
 import { copy, emptyDir, ensureDir, ensureFile } from 'fs-extra'
 import { chmod, copyFile, readdir, stat, unlink, writeFile } from 'fs/promises'
@@ -39,6 +40,7 @@ async function buildMain(
   target: { platform: NodeJS.Platform; arch: string | number } = { platform: process.platform, arch: process.arch },
 ) {
   await buildTailscaleRelay(target)
+  await buildYltpSidecars(target)
   await emptyDir(path.join(__dirname, './dist'))
   if (!slient) console.log(chalk.bold.underline('Build main process & preload'))
   const startTime = Date.now()
@@ -208,6 +210,25 @@ async function start() {
       await copyFile(relaySource, relayDestination)
       if (targetPlatform !== 'win32') await chmod(relayDestination, 0o755)
       console.log(`  ${chalk.blue('•')} copied Tailscale relay ${chalk.blue('target')}=${targetPlatform}-${targetArch}`)
+      const yltpTargets = privateBuild
+        ? ['win32-x64', 'linux-x64', 'linux-arm64']
+        : [`${targetPlatform}-${targetArch}`]
+      for (const yltpTarget of yltpTargets) {
+        const yltpName = `xmcl-yltp${yltpTarget.startsWith('win32-') ? '.exe' : ''}`
+        const yltpSource = join(__dirname, 'build', 'yltp', yltpTarget, yltpName)
+        if (!existsSync(yltpSource)) throw new Error(`Missing YLTP helper for ${yltpTarget}`)
+        const yltpDestinationDirectory = join(resourcesDirectory, 'yltp', yltpTarget)
+        await ensureDir(yltpDestinationDirectory)
+        const yltpDestination = join(yltpDestinationDirectory, yltpName)
+        await copyFile(yltpSource, yltpDestination)
+        if (!yltpTarget.startsWith('win32-')) await chmod(yltpDestination, 0o755)
+        if (process.env.XMCL_WINDOWS_SIGNING === '1' && yltpTarget.startsWith('win32-')) {
+          if (!('signIf' in context.packager) || typeof context.packager.signIf !== 'function') {
+            throw new Error('The Windows packager cannot sign the bundled YLTP helper')
+          }
+          await context.packager.signIf(yltpDestination)
+        }
+      }
       if (privateBuild) {
         if (process.env.XMCL_WINDOWS_SIGNING === '1' && targetPlatform === 'win32') {
           // The relay is added by this hook, after extraResources signing has run.

@@ -34,9 +34,12 @@ jobs:
       - run: pnpm --dir packages/server check
       - run: pnpm lint
       - name: Launcher, server and relay regressions
-        run: pnpm exec vitest run packages/server/src xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts xmcl-keystone-ui/src/composables/homeCards.test.ts
+        run: pnpm exec vitest run packages/server/src xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/YltpRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts xmcl-runtime-api/src/services/InstanceServerInfoService.test.ts xmcl-runtime/instance/InstanceServerInfoService.test.ts xmcl-keystone-ui/src/composables/homeCards.test.ts
       - name: Go relay race regression
         working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
+      - name: Go YLTP sidecar race regression
+        working-directory: xmcl-electron-app/sidecar/yltp
         run: go test -race -count=1 ./...
 
   windows:
@@ -112,6 +115,7 @@ jobs:
           Private Windows x64 complete package for source $env:GITHUB_SHA.
 
           Includes the Tailscale relay and optional one-time auth-key enrollment.
+          Includes the YLTP cross-platform client/server helper for Windows x64, Linux x64 and Linux ARM64 launchers.
           The project certificate is self-signed, not publicly trusted; Windows may show a publisher warning.
           Native-module loading, installed files, Authenticode timestamps and tamper rejection were verified on Windows.
           Use a complete installer or portable ZIP; ASAR-only updates are disabled.

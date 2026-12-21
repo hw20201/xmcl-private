@@ -42,6 +42,7 @@ export const gameLaunch: ControllerPlugin = function (this: ElectronController) 
         }
       }).on('minecraft-exit', (status) => {
         this.parking = service.getProcesses().length > 0
+        void this.yltpRelay.onGameExit()
         if (this.mainWin && !this.mainWin.isDestroyed() && !this.mainWin.isVisible()) {
           this.mainWin.show()
         }

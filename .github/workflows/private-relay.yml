@@ -38,9 +38,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
       - name: Relay lifecycle and update regression tests
-        run: pnpm vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts
+        run: pnpm vitest run xmcl-electron-app/main/TailscaleRelayController.test.ts xmcl-electron-app/main/YltpRelayController.test.ts xmcl-electron-app/main/utils/updater.test.ts xmcl-runtime/java/javaPaths.test.ts
       - name: Go relay race regression
         working-directory: xmcl-electron-app/sidecar/tailscale-relay
+        run: go test -race -count=1 ./...
+      - name: Go YLTP sidecar race regression
+        working-directory: xmcl-electron-app/sidecar/yltp
         run: go test -race -count=1 ./...
 
   package:
@@ -97,6 +100,9 @@ jobs:
           $helper = Join-Path $destination 'resources/tailscale-relay/xmcl-tailscale-relay.exe'
           & $helper --help
           if ($LASTEXITCODE -ne 0) { throw 'Installed relay could not start' }
+          $yltp = Join-Path $destination 'resources/yltp/win32-x64/xmcl-yltp.exe'
+          & $yltp -version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed YLTP helper could not start' }
           Write-Output 'NSIS installed the complete launcher and relay successfully.'
       - name: Install Debian package and inspect installed relay
         if: runner.os == 'Linux'
@@ -112,6 +118,7 @@ jobs:
           sudo apt-get install -y "$deb"
           test -f /opt/xmcl/resources/xmcl-private-build.json
           /opt/xmcl/resources/tailscale-relay/xmcl-tailscale-relay --help
+          /opt/xmcl/resources/yltp/linux-x64/xmcl-yltp -version
           printf '%s\n' 'DEB installed the complete launcher and relay successfully.'
       - uses: actions/upload-artifact@v4
         with:

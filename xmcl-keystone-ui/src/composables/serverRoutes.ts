@@ -87,3 +87,27 @@ export async function connectPrivateServer(server: Server, key = '', signal?: Ab
     signal?.removeEventListener('abort', stop)
   }
 }
+
+export const yltpApi = typeof yltpRelay === 'undefined' ? undefined : yltpRelay
+
+export async function connectYltpServer(options: {
+  serverHost: string
+  serverPort: number
+  localPort: number
+  portStart: number
+  portEnd: number
+  upMbps: number
+}, key = '', rememberKey = false) {
+  if (!yltpApi) throw new Error('YLTP is unavailable in this XMCL build')
+  const status = await yltpApi.start({
+    role: 'client',
+    ...options,
+    ...(key.trim() ? { key: key.trim() } : {}),
+    rememberKey,
+  })
+  key = ''
+  if (!status.active || status.connecting || !status.localPort || !Number.isInteger(status.localPort) || status.localPort > 65535) {
+    throw new Error('YLTP client proxy is not ready')
+  }
+  return { host: '127.0.0.1', port: status.localPort }
+}

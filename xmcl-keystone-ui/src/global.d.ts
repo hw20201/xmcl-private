@@ -82,3 +82,50 @@ declare const tailscaleRelay: {
     error?: string
   }) => void): () => void
 }
+
+declare const yltpRelay: {
+  start(target: {
+    role: 'client' | 'server'
+    serverHost?: string
+    serverPort?: number
+    localPort?: number
+    portStart?: number
+    portEnd?: number
+    upMbps?: number
+    listen?: string
+    target?: string
+    key?: string
+    rememberKey?: boolean
+  }): Promise<{
+    active: boolean
+    connecting: boolean
+    role?: 'client' | 'server'
+    endpoint?: string
+    localPort?: number
+    tunnelActive?: boolean
+    keySaved?: boolean
+    error?: string
+  }>
+  stop(): Promise<void>
+  status(): Promise<{
+    active: boolean
+    connecting: boolean
+    role?: 'client' | 'server'
+    endpoint?: string
+    localPort?: number
+    tunnelActive?: boolean
+    keySaved?: boolean
+    error?: string
+  }>
+  forgetKey(): Promise<void>
+  onState(listener: (status: {
+    active: boolean
+    connecting: boolean
+    role?: 'client' | 'server'
+    endpoint?: string
+    localPort?: number
+    tunnelActive?: boolean
+    keySaved?: boolean
+    error?: string
+  }) => void): () => void
+}

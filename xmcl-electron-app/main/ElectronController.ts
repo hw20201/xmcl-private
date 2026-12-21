@@ -24,6 +24,7 @@ import { createWindowTracker } from './utils/windowSizeTracker'
 import { MultiplayerNetworkDiagnosticsController } from './MultiplayerNetworkDiagnosticsController'
 import { BrowserRtcController } from './BrowserRtcController'
 import { TailscaleRelayController } from './TailscaleRelayController'
+import { YltpRelayController } from './YltpRelayController'
 
 export class ElectronController implements LauncherAppController {
   protected windowsVersion?: { major: number; minor: number; build: number }
@@ -58,6 +59,8 @@ export class ElectronController implements LauncherAppController {
   private readonly multiplayerNetworkDiagnostics: MultiplayerNetworkDiagnosticsController
 
   private readonly tailscaleRelay: TailscaleRelayController
+
+  protected readonly yltpRelay: YltpRelayController
 
   readonly browserRtc = new BrowserRtcController()
 
@@ -119,6 +122,7 @@ export class ElectronController implements LauncherAppController {
   constructor(protected app: ElectronLauncherApp) {
     this.multiplayerNetworkDiagnostics = new MultiplayerNetworkDiagnosticsController(ipcMain)
     this.tailscaleRelay = new TailscaleRelayController(ipcMain, app.appDataPath)
+    this.yltpRelay = new YltpRelayController(ipcMain, app.secretStorage)
     let relayStopped = false
     let relayStopping = false
     electronApp.on('before-quit', (event) => {
@@ -126,9 +130,10 @@ export class ElectronController implements LauncherAppController {
       event.preventDefault()
       if (relayStopping) return
       relayStopping = true
-      void this.tailscaleRelay.dispose().catch((error: unknown) => {
-        console.warn('[XMCL Tailscale relay] Could not stop helper:', error)
-      }).then(() => {
+      void Promise.allSettled([this.tailscaleRelay.dispose(), this.yltpRelay.dispose()]).then((results) => {
+        if (results.some(result => result.status === 'rejected')) {
+          console.warn('[XMCL network sidecars] Could not stop every helper cleanly.')
+        }
         relayStopped = true
         electronApp.quit()
       })
@@ -376,6 +381,7 @@ export class ElectronController implements LauncherAppController {
 
     this.multiplayerNetworkDiagnostics.attach(browser.webContents)
     this.tailscaleRelay.attach(browser.webContents)
+    this.yltpRelay.attach(browser.webContents)
     this.browserRtc.attach(browser.webContents)
 
     if (man.ratio) {
@@ -401,6 +407,7 @@ export class ElectronController implements LauncherAppController {
     browser.on('closed', () => {
       this.multiplayerNetworkDiagnostics.detach(webContentsId)
       this.tailscaleRelay.detach(webContentsId)
+      this.yltpRelay.detach(webContentsId)
       this.browserRtc.detach(webContentsId)
       this.mainWin = undefined
     })

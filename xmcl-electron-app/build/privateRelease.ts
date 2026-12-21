@@ -69,13 +69,26 @@ export async function writePrivateDistribution(resourcesDirectory: string, sourc
   await copyFile(join(goRoot, 'LICENSE'), join(licenses, 'Go-LICENSE.txt'))
   const tailscaleDirectory = execFileSync('go', ['list', '-m', '-f', '{{.Dir}}', 'tailscale.com'], { cwd: relayDirectory, encoding: 'utf8' }).trim()
   await copyFile(join(tailscaleDirectory, 'LICENSE'), join(licenses, 'Tailscale-LICENSE.txt'))
-  const modules = execFileSync('go', ['list', '-deps', '-f', '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}', '.'], {
-    cwd: relayDirectory, encoding: 'utf8', env: { ...process.env, CGO_ENABLED: '0' },
-  }).trim().split(/\r?\n/).filter(Boolean)
   const index: Array<{ module: string; version: string; files: string[] }> = []
+  for (const sidecar of ['tailscale-relay', 'yltp']) {
+    await collectGoModuleLicenses(join(sourceDirectory, 'sidecar', sidecar), licenses, index)
+  }
+  await writeFile(join(licenses, 'go-modules.json'), JSON.stringify(index, null, 2))
+}
+
+/** Copy every dependency license from one Go sidecar into the shared module index. */
+async function collectGoModuleLicenses(
+  sidecarDirectory: string,
+  licenses: string,
+  index: Array<{ module: string; version: string; files: string[] }>,
+) {
+  const modules = execFileSync('go', ['list', '-deps', '-f', '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}{{end}}', '.'], {
+    cwd: sidecarDirectory, encoding: 'utf8', env: { ...process.env, CGO_ENABLED: '0' },
+  }).trim().split(/\r?\n/).filter(Boolean)
   for (const entry of new Set(modules)) {
     const [module, version, directory] = entry.split('|')
     if (!module || !directory) continue
+    if (index.some(value => value.module === module && value.version === version)) continue
     const files = (await readdir(directory, { withFileTypes: true }))
       .filter(file => file.isFile() && /^(LICEN[CS]E|COPYING|NOTICE|AUTHORS|COPYRIGHT)([._-].*)?$/i.test(file.name))
       .map(file => file.name)
@@ -84,5 +97,4 @@ export async function writePrivateDistribution(resourcesDirectory: string, sourc
     for (const file of files) await copyFile(join(directory, file), join(destination, file))
     index.push({ module, version, files })
   }
-  await writeFile(join(licenses, 'go-modules.json'), JSON.stringify(index, null, 2))
 }

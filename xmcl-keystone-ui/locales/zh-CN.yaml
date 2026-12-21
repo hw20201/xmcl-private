@@ -1964,6 +1964,30 @@ server:
   privateRouteStop: 停止私密线路
   privateRouteTitle: 通过私密线路连接
   privateRouteWaiting: 等待 Tailscale 登录…
+  yltpRoute: YLTP 隧道
+  yltpTitle: YLTP 跨平台隧道
+  yltpHint: Windows 和 Linux 启动器都可作为客户端或服务端；两端需使用同一密钥。
+  yltpRole: 运行角色
+  yltpClientRole: 客户端
+  yltpServerRole: 服务端
+  yltpServerHost: 远端 YLTP 服务端地址
+  yltpServerPort: 初始 UDP 端口
+  yltpPortStart: UDP 跳跃端口起始值
+  yltpPortEnd: UDP 跳跃端口结束值
+  yltpLocalPort: 本机 Minecraft 端口
+  yltpUpMbps: 客户端上行限速（Mbps）
+  yltpListen: 服务端 UDP 监听地址
+  yltpTarget: 本机 Minecraft TCP 目标
+  yltpKey: YLTP 共享密钥
+  yltpRememberKey: 使用系统安全存储记住密钥
+  yltpReady: 'YLTP {role} 已就绪：{endpoint}'
+  yltpClientListening: '客户端代理正在监听 127.0.0.1:{port}'
+  yltpTunnelConnected: '隧道已连接：127.0.0.1:{port}'
+  yltpStartClient: 连接并启动 Minecraft
+  yltpStartServer: 启动 YLTP 服务端转发
+  yltpStop: 停止 YLTP 隧道
+  yltpSecureStorageHint: 系统安全存储不可用时，密钥只在本次运行中使用，不会保存。
+  yltpServerAlreadyRunningHint: UDP 端口被占用时启动会失败，不会停止或修改已有系统服务。
   pin: 固定服务器
   pinAfterSave: 保存后固定为默认启动目标
   pinnedHeader: 已固定：{name}

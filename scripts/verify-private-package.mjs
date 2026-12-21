@@ -18,7 +18,10 @@ const resources = join(unpacked, 'resources')
 const appAsar = join(resources, 'app.asar')
 const executable = join(unpacked, process.platform === 'win32' ? 'XMCL Tailscale.exe' : 'xmcl')
 const helper = join(resources, 'tailscale-relay', `xmcl-tailscale-relay${process.platform === 'win32' ? '.exe' : ''}`)
-for (const file of [executable, appAsar, helper, join(unpacked, 'LICENSES.chromium.html')]) {
+const yltpTargets = ['win32-x64', 'linux-x64', 'linux-arm64']
+const yltpHelper = (target) => join(resources, 'yltp', target, `xmcl-yltp${target.startsWith('win32-') ? '.exe' : ''}`)
+const hostYltp = yltpHelper(`${process.platform}-${arch}`)
+for (const file of [executable, appAsar, helper, hostYltp, join(unpacked, 'LICENSES.chromium.html')]) {
   assert((await stat(file)).size > 0, `Missing package component: ${file}`)
 }
 const marker = JSON.parse(await readFile(join(resources, 'xmcl-private-build.json'), 'utf8'))
@@ -48,6 +51,24 @@ function checkArchitecture(data, name) {
   }
 }
 checkArchitecture(await readFile(helper), 'Tailscale relay')
+function checkYltpArchitecture(data, target) {
+  const [platform, targetArch] = target.split('-')
+  if (data.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))) {
+    assert.equal(platform, 'linux', `Wrong executable format for YLTP ${target}`)
+    assert.equal(data.readUInt16LE(18), targetArch === 'arm64' ? 183 : 62, `Wrong ELF architecture: YLTP ${target}`)
+  } else if (data.toString('ascii', 0, 2) === 'MZ') {
+    assert.equal(platform, 'win32', `Wrong executable format for YLTP ${target}`)
+    assert.equal(data.readUInt16LE(data.readUInt32LE(0x3c) + 4), 0x8664, `Wrong PE architecture: YLTP ${target}`)
+  } else {
+    assert.fail(`Unrecognized YLTP helper format: ${target}`)
+  }
+}
+for (const target of yltpTargets) {
+  checkYltpArchitecture(await readFile(yltpHelper(target)), target)
+}
+const yltpHelp = spawnSync(hostYltp, ['-version'], { encoding: 'utf8', timeout: 10000 })
+assert.equal(yltpHelp.status, 0, `Packaged YLTP helper did not start: ${yltpHelp.stderr || yltpHelp.error}`)
+assert((yltpHelp.stdout + yltpHelp.stderr).includes('yltp v'), 'Unexpected YLTP helper version output')
 const nativeModules = []
 const platformSpecificNotLoaded = []
 for (const entry of entries.filter(name => name.endsWith('.node'))) {
@@ -104,8 +125,8 @@ for (const name of await readdir(output)) {
 assert(artifacts.length > 0, 'No complete installer or portable archive was produced')
 const report = {
   platform: process.platform, arch, revision: marker.revision,
-  bundledRenderer: true, bundledRelay: true, privateUpdates: true,
-  relayExecutableStarts: true, nativeModulesLoaded: nativeModules.map(name => name.slice(resources.length + 1)),
+  bundledRenderer: true, bundledRelay: true, bundledYltp: yltpTargets, privateUpdates: true,
+  relayExecutableStarts: true, yltpExecutableStarts: true, nativeModulesLoaded: nativeModules.map(name => name.slice(resources.length + 1)),
   platformSpecificNotLoaded,
   artifacts,
 }
