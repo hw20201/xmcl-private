@@ -123,3 +123,22 @@ func TestLauncherHelperRejectsInvalidStartRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestLauncherStartRecordAcceptsXMCLFieldNames(t *testing.T) {
+	// Keep this literal in sync with the control record built by
+	// xmcl-electron-app/main/YltpRelayController.ts. Marshalling launcherRequest
+	// would hide a field-name mismatch between the two sides.
+	record := `{"role":"client","serverHost":"127.0.0.1","serverPort":39565,"localPort":25566,"portStart":39500,"portEnd":39599,"upMbps":4,"key":"integration-test-key"}`
+	var request launcherRequest
+	decoder := json.NewDecoder(strings.NewReader(record))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		t.Fatalf("XMCL start record was rejected: %v", err)
+	}
+	if request.ListenPort != 25566 || request.ServerPort != 39565 || request.UpMbps != 4 {
+		t.Fatalf("decoded start record = %+v", request)
+	}
+	if request.Role != "client" || request.ServerHost != "127.0.0.1" || request.PortStart != 39500 || request.PortEnd != 39599 {
+		t.Fatalf("decoded start record = %+v", request)
+	}
+}

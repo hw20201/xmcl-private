@@ -97,13 +97,13 @@ export async function connectYltpServer(options: {
   portStart: number
   portEnd: number
   upMbps: number
-}, key = '', rememberKey = false) {
+}, key = '') {
   if (!yltpApi) throw new Error('YLTP is unavailable in this XMCL build')
   const status = await yltpApi.start({
     role: 'client',
     ...options,
     ...(key.trim() ? { key: key.trim() } : {}),
-    rememberKey,
+    rememberKey: true,
   })
   key = ''
   if (!status.active || status.connecting || !status.localPort || !Number.isInteger(status.localPort) || status.localPort > 65535) {

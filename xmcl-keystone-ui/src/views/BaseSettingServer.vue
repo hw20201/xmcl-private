@@ -359,13 +359,12 @@
           v-model="yltpKey"
           type="password"
           :label="t('server.yltpKey')"
-          :hint="t('server.yltpSecureStorageHint')"
+          :hint="yltpCanSaveKey === false ? t('server.yltpSecureStorageHint') : t('server.yltpKeySavedHint')"
           persistent-hint
           :disabled="yltpConnecting"
           autocomplete="new-password"
           data-testid="yltp-key"
         />
-        <v-checkbox v-model="yltpRememberKey" :label="t('server.yltpRememberKey')" density="compact" hide-details :disabled="yltpConnecting" />
         <p v-if="yltpError" class="mt-2 text-sm text-error" role="alert">{{ yltpError }}</p>
       </v-card-text>
       <v-card-actions class="px-4 pb-4">
@@ -570,7 +569,7 @@ const yltpPortEnd = ref('39599')
 const yltpLocalPort = ref('25566')
 const yltpUpMbps = ref('4')
 const yltpKey = ref('')
-const yltpRememberKey = ref(false)
+const yltpCanSaveKey = ref<boolean | undefined>(undefined)
 const yltpConnecting = ref(false)
 const yltpError = ref('')
 const yltpStatus = ref<Awaited<ReturnType<typeof yltpRelay.status>> | undefined>(undefined)
@@ -586,6 +585,7 @@ function openYltpRoute() {
 function applyYltpState(status: Awaited<ReturnType<typeof yltpRelay.status>>) {
   yltpStatus.value = status.active ? status : undefined
   yltpError.value = status.error ?? ''
+  yltpCanSaveKey.value = status.keyStorageAvailable
 }
 
 async function startYltp() {
@@ -601,7 +601,7 @@ async function startYltp() {
       portStart: Number(yltpPortStart.value),
       portEnd: Number(yltpPortEnd.value),
       upMbps: Number(yltpUpMbps.value),
-    }, yltpKey.value, yltpRememberKey.value)
+    }, yltpKey.value)
     if (attempt !== yltpAttempt) return
     yltpDialog.value = false
     await launch('client', { server })

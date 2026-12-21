@@ -18,7 +18,7 @@ type launcherRequest struct {
 	Key        string  `json:"key"`
 	ServerHost string  `json:"serverHost,omitempty"`
 	ServerPort int     `json:"serverPort,omitempty"`
-	ListenPort int     `json:"listenPort,omitempty"`
+	ListenPort int     `json:"localPort,omitempty"`
 	PortStart  int     `json:"portStart,omitempty"`
 	PortEnd    int     `json:"portEnd,omitempty"`
 	UpMbps     float64 `json:"upMbps,omitempty"`

@@ -1974,7 +1974,7 @@ server:
   yltpLocalPort: 本机 Minecraft 端口
   yltpUpMbps: 客户端上行限速（Mbps）
   yltpKey: YLTP 共享密钥
-  yltpRememberKey: 使用系统安全存储记住密钥
+  yltpKeySavedHint: 已保存的密钥会自动复用，留空即可。
   yltpReady: 'YLTP {role} 已就绪：{endpoint}'
   yltpClientListening: '客户端代理正在监听 127.0.0.1:{port}'
   yltpTunnelConnected: '隧道已连接：127.0.0.1:{port}'

@@ -145,16 +145,17 @@ describe('YLTP relay lifecycle', () => {
     expect(JSON.parse(Buffer.concat(helpers[1].input).toString()).key).toBe(key)
   })
 
-  it('rejects persistence on Linux basic_text but allows a one-session key', async () => {
+  it('skips persistence on Linux basic_text but still runs with a session key', async () => {
     safeStorage.getSelectedStorageBackend.mockReturnValue('basic_text')
-    await expect(
-      invoke(yltpRelayChannels.start, target({ key: 'test-key', rememberKey: true })),
-    ).rejects.toThrow('cannot be saved')
-    expect(spawn).not.toHaveBeenCalled()
-
     const pending = invoke(yltpRelayChannels.start, target({ key: 'test-key' }))
     await ready()
-    await expect(pending).resolves.toMatchObject({ active: true, keySaved: false })
+    await expect(pending).resolves.toMatchObject({
+      active: true,
+      keySaved: false,
+      keyStorageAvailable: false,
+    })
+    expect(storage.put).not.toHaveBeenCalled()
+    expect(JSON.parse(Buffer.concat(helpers[0].input).toString()).key).toBe('test-key')
   })
 
   it('starts a server helper and rejects switching roles until stopped', async () => {
@@ -187,6 +188,7 @@ describe('YLTP relay lifecycle', () => {
     await expect(invoke(yltpRelayChannels.status)).resolves.toEqual({
       active: false,
       connecting: false,
+      keyStorageAvailable: true,
     })
   })
 })

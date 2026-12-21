@@ -1978,7 +1978,7 @@ server:
   yltpLocalPort: Local Minecraft port
   yltpUpMbps: Client uplink limit (Mbps)
   yltpKey: Shared YLTP key
-  yltpRememberKey: Remember with OS secure storage
+  yltpKeySavedHint: A saved key is reused automatically. Leave this empty to keep it.
   yltpReady: 'YLTP {role} ready: {endpoint}'
   yltpClientListening: 'Client proxy listening at 127.0.0.1:{port}'
   yltpTunnelConnected: 'Tunnel connected at 127.0.0.1:{port}'

@@ -104,6 +104,7 @@ declare const yltpRelay: {
     localPort?: number
     tunnelActive?: boolean
     keySaved?: boolean
+    keyStorageAvailable?: boolean
     error?: string
   }>
   stop(): Promise<void>
@@ -115,6 +116,7 @@ declare const yltpRelay: {
     localPort?: number
     tunnelActive?: boolean
     keySaved?: boolean
+    keyStorageAvailable?: boolean
     error?: string
   }>
   forgetKey(): Promise<void>
@@ -126,6 +128,7 @@ declare const yltpRelay: {
     localPort?: number
     tunnelActive?: boolean
     keySaved?: boolean
+    keyStorageAvailable?: boolean
     error?: string
   }) => void): () => void
 }

@@ -27,7 +27,7 @@ export interface YltpRelayTarget {
   target?: string
   /** Optional shared PSK. It is never returned in status. */
   key?: string
-  /** Persist the key only when Electron safeStorage is healthy. */
+  /** Persist the key when OS secure storage is available. Defaults to true. */
   rememberKey?: boolean
 }
 
@@ -39,5 +39,6 @@ export interface YltpRelayStatus {
   localPort?: number
   tunnelActive?: boolean
   keySaved?: boolean
+  keyStorageAvailable?: boolean
   error?: string
 }

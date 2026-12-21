@@ -61,6 +61,7 @@ export class YltpRelayController {
   private active: ActiveYltp | undefined
   private stopping: Promise<void> | undefined
   private lastError: string | undefined
+  private keyStorageAvailable: boolean | undefined
   private generation = 0
   private disposed = false
 
@@ -112,7 +113,9 @@ export class YltpRelayController {
   private getStatus(): YltpRelayStatus {
     const active = this.active
     const error = this.lastError ? { error: this.lastError } : {}
-    if (!active) return { active: false, connecting: false, ...error }
+    if (!active) {
+      return { active: false, connecting: false, keyStorageAvailable: this.canPersistKey(), ...error }
+    }
     return {
       active: true,
       connecting: !active.ready,
@@ -125,6 +128,7 @@ export class YltpRelayController {
           }
         : { endpoint: active.address }),
       keySaved: active.keySaved,
+      keyStorageAvailable: this.canPersistKey(),
       ...error,
     }
   }
@@ -174,14 +178,20 @@ export class YltpRelayController {
           secret = this.decryptSecret(encrypted)
           keySaved = true
         } catch {
-          throw new Error('The saved YLTP key cannot be decrypted on this system. Enter it again.')
+          // A key saved on another OS account or an upgraded backend cannot be
+          // read here. Drop it so the next input becomes the saved key.
+          await this.storage.put(KEY_SERVICE, KEY_ACCOUNT, '').catch(() => undefined)
         }
       }
     }
     if (!secret) throw new Error('Enter the YLTP shared key to start this line.')
-    if (target.rememberKey === true) {
-      await this.storage.put(KEY_SERVICE, KEY_ACCOUNT, this.encryptSecret(secret))
-      keySaved = true
+    if (target.rememberKey !== false && this.canPersistKey()) {
+      try {
+        await this.storage.put(KEY_SERVICE, KEY_ACCOUNT, this.encryptSecret(secret))
+        keySaved = true
+      } catch {
+        keySaved = false
+      }
     }
 
     const executable = this.getExecutablePath()
@@ -471,6 +481,18 @@ export class YltpRelayController {
       await this.stopping
     }
     if (generation === this.generation) this.broadcast(this.getStatus())
+  }
+
+  private canPersistKey() {
+    if (this.keyStorageAvailable === undefined) {
+      try {
+        this.requireSecureStorage()
+        this.keyStorageAvailable = true
+      } catch {
+        this.keyStorageAvailable = false
+      }
+    }
+    return this.keyStorageAvailable
   }
 
   private requireSecureStorage() {
