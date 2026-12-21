@@ -20,6 +20,19 @@
       </span>
       <div class="flex-grow" />
       <v-btn
+        v-if="yltpApi"
+        size="small"
+        variant="text"
+        color="primary"
+        prepend-icon="vpn_key"
+        :disabled="yltpConnecting"
+        :loading="yltpConnecting"
+        data-testid="launch-yltp-route"
+        @click="openYltpRoute"
+      >
+        {{ t('server.yltpRoute') }}
+      </v-btn>
+      <v-btn
         v-if="hasPin && !isServerUpstream"
         size="small"
         variant="text"
@@ -68,6 +81,28 @@
       </v-btn>
     </div>
 
+    <div
+      v-if="yltpStatus?.active"
+      class="px-4 pb-3 flex items-center justify-between gap-2"
+      data-testid="yltp-route-status"
+    >
+      <span class="text-xs" :class="yltpError ? 'text-warning' : 'text-green-500'">
+        {{ yltpStatus.connecting ? t('server.privateRoutePreparing') : t('server.yltpReady', { role: yltpStatus.role, endpoint: yltpStatus.endpoint || `127.0.0.1:${yltpStatus.localPort}` }) }}
+      </span>
+      <v-btn
+        size="x-small"
+        variant="text"
+        color="error"
+        data-testid="stop-yltp-route"
+        @click="stopYltp"
+      >
+        {{ t('server.yltpStop') }}
+      </v-btn>
+    </div>
+    <p v-if="yltpError && !yltpDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="yltp-route-error">
+      {{ yltpError }}
+    </p>
+
     <div v-if="servers.length === 0" class="px-4 py-8 text-center text-gray-500 text-sm">
       {{ t('server.emptyHint') }}
     </div>
@@ -106,19 +141,6 @@
           {{ t('server.privateRoute') }}
         </v-btn>
         <v-btn
-          v-if="yltpApi"
-          size="x-small"
-          variant="text"
-          color="primary"
-          prepend-icon="vpn_key"
-          :disabled="yltpConnecting"
-          :loading="yltpConnecting"
-          data-testid="launch-yltp-route"
-          @click="openYltpRoute"
-        >
-          {{ t('server.yltpRoute') }}
-        </v-btn>
-        <v-btn
           size="x-small"
           variant="text"
           color="grey"
@@ -150,28 +172,6 @@
     </div>
     <p v-if="privateError && !privateRouteDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="private-route-error">
       {{ privateError }}
-    </p>
-
-    <div
-      v-if="yltpStatus?.active"
-      class="px-4 pb-3 flex items-center justify-between gap-2"
-      data-testid="yltp-route-status"
-    >
-      <span class="text-xs" :class="yltpError ? 'text-warning' : 'text-green-500'">
-        {{ yltpStatus.connecting ? t('server.privateRoutePreparing') : t('server.yltpReady', { role: yltpStatus.role, endpoint: yltpStatus.endpoint || `127.0.0.1:${yltpStatus.localPort}` }) }}
-      </span>
-      <v-btn
-        size="x-small"
-        variant="text"
-        color="error"
-        data-testid="stop-yltp-route"
-        @click="stopYltp"
-      >
-        {{ t('server.yltpStop') }}
-      </v-btn>
-    </div>
-    <p v-if="yltpError && !yltpDialog" class="px-4 pb-3 text-sm text-error" role="alert" data-testid="yltp-route-error">
-      {{ yltpError }}
     </p>
   </SettingCard>
 
