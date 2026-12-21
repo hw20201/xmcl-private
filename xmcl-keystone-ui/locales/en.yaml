@@ -1970,28 +1970,21 @@ server:
   privateRouteWaiting: Waiting for Tailscale sign-in…
   yltpRoute: YLTP tunnel
   yltpTitle: YLTP cross-platform tunnel
-  yltpHint: Windows and Linux can run either the client or server role. A shared key is required on both ends.
-  yltpRole: Role
-  yltpClientRole: Client
-  yltpServerRole: Server
+  yltpHint: Connect through the YLTP server that is already running on your server. Both ends use the same shared key.
   yltpServerHost: Remote YLTP server host
   yltpServerPort: First UDP port
   yltpPortStart: UDP hop range start
   yltpPortEnd: UDP hop range end
   yltpLocalPort: Local Minecraft port
   yltpUpMbps: Client uplink limit (Mbps)
-  yltpListen: Server UDP listen address
-  yltpTarget: Local Minecraft TCP target
   yltpKey: Shared YLTP key
   yltpRememberKey: Remember with OS secure storage
   yltpReady: 'YLTP {role} ready: {endpoint}'
   yltpClientListening: 'Client proxy listening at 127.0.0.1:{port}'
   yltpTunnelConnected: 'Tunnel connected at 127.0.0.1:{port}'
   yltpStartClient: Connect and launch Minecraft
-  yltpStartServer: Start YLTP server relay
   yltpStop: Stop YLTP tunnel
   yltpSecureStorageHint: If secure storage is unavailable, the key is used for this session only.
-  yltpServerAlreadyRunningHint: Starting a second server on an occupied UDP port will fail; the existing system service is not changed.
   nameHint: Display name shown in the Multiplayer list
   pin: Pin server
   pinAfterSave: Pin as default launch target after save

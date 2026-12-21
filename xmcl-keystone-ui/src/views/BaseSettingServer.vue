@@ -345,33 +345,16 @@
       </v-card-item>
       <v-card-text class="pt-0">
         <p class="mb-4 text-sm opacity-80">{{ t('server.yltpHint') }}</p>
-        <div class="mb-4 flex items-center gap-2">
-          <span class="text-sm">{{ t('server.yltpRole') }}</span>
-          <v-btn-toggle v-model="yltpRole" mandatory density="compact" variant="tonal" divided>
-            <v-btn value="client" size="small" data-testid="yltp-role-client">{{ t('server.yltpClientRole') }}</v-btn>
-            <v-btn value="server" size="small" data-testid="yltp-role-server">{{ t('server.yltpServerRole') }}</v-btn>
-          </v-btn-toggle>
+        <v-text-field v-model="yltpServerHost" :label="t('server.yltpServerHost')" :disabled="yltpConnecting" autocomplete="off" data-testid="yltp-server-host" />
+        <div class="flex gap-2">
+          <v-text-field v-model="yltpServerPort" type="number" min="1" max="65535" :label="t('server.yltpServerPort')" :disabled="yltpConnecting" />
+          <v-text-field v-model="yltpLocalPort" type="number" min="1" max="65535" :label="t('server.yltpLocalPort')" :disabled="yltpConnecting" />
         </div>
-        <template v-if="yltpRole === 'client'">
-          <v-text-field v-model="yltpServerHost" :label="t('server.yltpServerHost')" :disabled="yltpConnecting" autocomplete="off" data-testid="yltp-server-host" />
-          <div class="flex gap-2">
-            <v-text-field v-model="yltpServerPort" type="number" min="1" max="65535" :label="t('server.yltpServerPort')" :disabled="yltpConnecting" />
-            <v-text-field v-model="yltpLocalPort" type="number" min="1" max="65535" :label="t('server.yltpLocalPort')" :disabled="yltpConnecting" />
-          </div>
-          <div class="flex gap-2">
-            <v-text-field v-model="yltpPortStart" type="number" min="1" max="65535" :label="t('server.yltpPortStart')" :disabled="yltpConnecting" />
-            <v-text-field v-model="yltpPortEnd" type="number" min="1" max="65535" :label="t('server.yltpPortEnd')" :disabled="yltpConnecting" />
-            <v-text-field v-model="yltpUpMbps" type="number" min="1" max="1000" :label="t('server.yltpUpMbps')" :disabled="yltpConnecting" />
-          </div>
-        </template>
-        <template v-else>
-          <v-text-field v-model="yltpListen" :label="t('server.yltpListen')" :disabled="yltpConnecting" autocomplete="off" data-testid="yltp-listen" />
-          <div class="flex gap-2">
-            <v-text-field v-model="yltpTargetHost" :label="t('server.yltpTarget')" :disabled="yltpConnecting" autocomplete="off" />
-            <v-text-field v-model="yltpTargetPort" type="number" min="1" max="65535" :label="t('server.port')" :disabled="yltpConnecting" />
-          </div>
-          <p class="mb-2 text-xs text-medium-emphasis">{{ t('server.yltpServerAlreadyRunningHint') }}</p>
-        </template>
+        <div class="flex gap-2">
+          <v-text-field v-model="yltpPortStart" type="number" min="1" max="65535" :label="t('server.yltpPortStart')" :disabled="yltpConnecting" />
+          <v-text-field v-model="yltpPortEnd" type="number" min="1" max="65535" :label="t('server.yltpPortEnd')" :disabled="yltpConnecting" />
+          <v-text-field v-model="yltpUpMbps" type="number" min="1" max="1000" :label="t('server.yltpUpMbps')" :disabled="yltpConnecting" />
+        </div>
         <v-text-field
           v-model="yltpKey"
           type="password"
@@ -400,7 +383,7 @@
           data-testid="start-yltp-route"
           @click="startYltp"
         >
-          {{ yltpRole === 'client' ? t('server.yltpStartClient') : t('server.yltpStartServer') }}
+          {{ t('server.yltpStartClient') }}
         </v-btn>
       </v-card-actions>
     </v-card>
@@ -580,16 +563,12 @@ onUnmounted(() => {
 })
 
 const yltpDialog = ref(false)
-const yltpRole = ref<'client' | 'server'>('client')
 const yltpServerHost = ref('k7m4q9.wuh30617.dpdns.org')
 const yltpServerPort = ref('39565')
 const yltpPortStart = ref('39500')
 const yltpPortEnd = ref('39599')
 const yltpLocalPort = ref('25566')
 const yltpUpMbps = ref('4')
-const yltpListen = ref(':39565')
-const yltpTargetHost = ref('127.0.0.1')
-const yltpTargetPort = ref('25565')
 const yltpKey = ref('')
 const yltpRememberKey = ref(false)
 const yltpConnecting = ref(false)
@@ -615,30 +594,17 @@ async function startYltp() {
   yltpConnecting.value = true
   yltpError.value = ''
   try {
-    if (yltpRole.value === 'client') {
-      const server = await connectYltpServer({
-        serverHost: yltpServerHost.value.trim(),
-        serverPort: Number(yltpServerPort.value),
-        localPort: Number(yltpLocalPort.value),
-        portStart: Number(yltpPortStart.value),
-        portEnd: Number(yltpPortEnd.value),
-        upMbps: Number(yltpUpMbps.value),
-      }, yltpKey.value, yltpRememberKey.value)
-      if (attempt !== yltpAttempt) return
-      yltpDialog.value = false
-      await launch('client', { server })
-    } else {
-      const status = await yltpApi.start({
-        role: 'server',
-        listen: yltpListen.value.trim(),
-        target: `${yltpTargetHost.value.trim()}:${yltpTargetPort.value.trim()}`,
-        ...(yltpKey.value.trim() ? { key: yltpKey.value.trim() } : {}),
-        rememberKey: yltpRememberKey.value,
-      })
-      if (attempt !== yltpAttempt) return
-      if (!status.active) throw new Error('YLTP server relay is not ready')
-      yltpDialog.value = false
-    }
+    const server = await connectYltpServer({
+      serverHost: yltpServerHost.value.trim(),
+      serverPort: Number(yltpServerPort.value),
+      localPort: Number(yltpLocalPort.value),
+      portStart: Number(yltpPortStart.value),
+      portEnd: Number(yltpPortEnd.value),
+      upMbps: Number(yltpUpMbps.value),
+    }, yltpKey.value, yltpRememberKey.value)
+    if (attempt !== yltpAttempt) return
+    yltpDialog.value = false
+    await launch('client', { server })
   } catch (error) {
     if (attempt === yltpAttempt) {
       yltpError.value = error instanceof Error ? error.message : String(error)
