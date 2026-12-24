@@ -19,7 +19,7 @@ func TestPingTimestampStartsAtDispatch(t *testing.T) {
 	if f.typ != pktPing || s.pingAt[seq].Before(before) || s.pingAt[seq].After(after) {
 		t.Fatal("PING timestamp is not dispatch time")
 	}
-	if s.pingVia[seq] != via {
+	if s.pingVia[seq].ready != via || s.pingVia[seq].socket != nil {
 		t.Fatal("confirmation channel lost")
 	}
 }
@@ -65,7 +65,7 @@ func TestPingExpiredTrackingIsPruned(t *testing.T) {
 	s := newSession(1, 1, true, nil, nil, nil, nil, nil)
 	s.pingSeq = 2
 	s.pingAt[1] = time.Now().Add(-11 * time.Second)
-	s.pingVia[1] = make(chan struct{})
+	s.pingVia[1] = pingConfirmation{ready: make(chan struct{})}
 	s.pingAt[2] = time.Now()
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); s.ticker() }()

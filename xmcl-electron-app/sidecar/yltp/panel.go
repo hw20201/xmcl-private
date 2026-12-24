@@ -233,10 +233,7 @@ func (ctl *controller) startWithKey(cfg clientConfig, key string, persist bool) 
 	key = ""
 	serverPort := cfg.ServerPort
 	if serverPort == 0 {
-		serverPort = cfg.PortStart + 65
-		if cfg.PortStart > 39565 || cfg.PortEnd < 39565 {
-			serverPort = cfg.PortStart
-		}
+		serverPort = defaultServerPort(cfg.PortStart, cfg.PortEnd)
 	}
 	server := net.JoinHostPort(cfg.ServerHost, strconv.Itoa(serverPort))
 	if _, err := net.ResolveUDPAddr("udp", server); err != nil {
@@ -584,7 +581,7 @@ func openBrowser(url string) {
 }
 
 const panelHTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<title>YLTP 游戏转发器操控面板 v2.1.2</title>
+<title>YLTP 游戏转发器操控面板 ` + version + `</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 body{font-family:system-ui,"Microsoft YaHei",sans-serif;background:#14161a;color:#e8e8e8;margin:0;padding:20px}
@@ -600,7 +597,7 @@ button{border:0;border-radius:9px;padding:11px 22px;font-size:15px;cursor:pointe
 .grid b{color:#fff;font-weight:600}.grid span{color:#9aa3b2}
 .hint{color:#9aa3b2;font-size:12px;margin-top:14px;line-height:1.6}
 </style></head><body><div class="card">
-<h1>YLTP 游戏转发器 <span id="ver">v2.1.2</span></h1><div class="sub">填好密钥和端口，点开始，游戏地址填本地监听地址</div>
+<h1>YLTP 游戏转发器 <span id="ver">` + version + `</span></h1><div class="sub">填好密钥和端口，点开始，游戏地址填本地监听地址</div>
 <label>密钥（<span id="keystate">检测中</span>，留空表示不修改）</label>
 <input id="key" type="password" placeholder="粘贴密钥" autocomplete="off">
 <div class="row"><div><label>本地监听端口</label><input id="listen" type="number"></div>

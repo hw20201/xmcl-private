@@ -25,7 +25,7 @@ import (
 )
 
 // version 每次交付递增; 文件名/面板/日志/--version 统一带此版本号.
-const version = "v2.2.0"
+const version = "v2.2.1"
 
 var pauseOnError bool
 
@@ -150,7 +150,7 @@ func runServerContext(ctx context.Context, listen, target string, onReady func(n
 			srv.authDrop++ // 未知会话: 静默丢弃
 			continue
 		}
-		s.onPacket(pkt, from)
+		s.onPacket(pkt, from, udp)
 	}
 }
 
@@ -251,7 +251,7 @@ func runClient(listen, server string) error {
 // dialSession 对一条游戏 TCP 连接做握手并启动会话, 返回 session
 func dialSession(tcp net.Conn, server string, cfg clientConfig) (*session, error) {
 	tuneTCP(tcp)
-	host, _, err := net.SplitHostPort(server)
+	_, _, err := net.SplitHostPort(server)
 	if err != nil {
 		return nil, fmt.Errorf("服务端地址格式不对 %s", server)
 	}
@@ -312,7 +312,6 @@ func dialSession(tcp net.Conn, server string, cfg clientConfig) (*session, error
 	udp.SetReadDeadline(time.Time{})
 	sess.hopBase = cfg.PortStart
 	sess.hopSpan = cfg.PortEnd - cfg.PortStart + 1
-	sess.serverH = host
 	if cfg.UpMbps > 0 {
 		sess.rateCap = cfg.UpMbps * 1e6 / 8
 		sess.rateFloor = sess.rateCap / 2

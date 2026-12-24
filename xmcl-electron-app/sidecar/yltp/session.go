@@ -54,6 +54,7 @@ type sendItem struct {
 }
 
 type metrics struct {
+	hopAttempts, hopTimeouts                               int64
 	sent, resentFast, resentRTO, shadowSent, shadowSaved   int64
 	fecSent, fecRecovered, recv, dup, authDrop, hops       int64
 	ackSent, suppressed                                    int64
@@ -78,7 +79,6 @@ type session struct {
 	peer    *net.UDPAddr
 	hopBase int // 客户端跳跃端口范围起点, 0=不跳
 	hopSpan int // 跳跃范围宽度
-	serverH string
 
 	mu          sync.Mutex
 	nextPktNum  uint64
@@ -105,7 +105,7 @@ type session struct {
 	minRTTAt     time.Time
 	pingSeq      uint64
 	pingAt       map[uint64]time.Time
-	pingVia      map[uint64]chan struct{}
+	pingVia      map[uint64]pingConfirmation
 
 	// pacer / 速率
 	rateBps     float64 // 当前速率上限 B/s
@@ -158,7 +158,7 @@ func newSession(sid uint64, epoch uint32, isServer bool, keyC2S, keyS2C []byte, 
 		sid: sid, epoch: epoch, isServer: isServer, udp: udp, peer: peer, tcp: tcp,
 		done: make(chan struct{}), unacked: map[uint64]*seg{}, recvBuf: map[uint64][]byte{},
 		delivered: map[uint64][]byte{}, fecBuckets: map[string]*fecBucket{},
-		pingAt: map[uint64]time.Time{}, pingVia: map[uint64]chan struct{}{},
+		pingAt: map[uint64]time.Time{}, pingVia: map[uint64]pingConfirmation{},
 		lastRecv: time.Now(), queue: make(chan sendItem, 4096),
 		writeQueueLimit: maxTCPWriteQueueBytes,
 		shadowTokAt:     time.Now(), rescueTokAt: time.Now(), fecTokAt: time.Now(), snapAt: time.Now(),
@@ -187,7 +187,7 @@ func (s *session) start() {
 	go s.senderLoop()
 	go s.ticker()
 	go s.metricsLoop()
-	if !s.isServer && s.hopBase > 0 {
+	if !s.isServer && s.hopBase > 0 && s.hopSpan > 1 {
 		go s.hopLoop()
 	}
 }
@@ -447,7 +447,7 @@ func (s *session) transmit(f *frame) {
 }
 
 // transmitVia 指定 socket/peer 发送(端口跳跃确认用)
-func (s *session) transmitVia(f *frame, udp *net.UDPConn, peer *net.UDPAddr) {
+func (s *session) transmitVia(f *frame, udp *net.UDPConn, peer *net.UDPAddr) error {
 	s.mu.Lock()
 	f.sid, f.epoch = s.sid, s.epoch
 	f.pktNum = s.nextPktNum
@@ -455,9 +455,13 @@ func (s *session) transmitVia(f *frame, udp *net.UDPConn, peer *net.UDPAddr) {
 	s.mu.Unlock()
 	pkt, err := sealFrame(s.sendKey, s.sendDir, f)
 	if err != nil {
-		return
+		return err
 	}
-	udp.WriteToUDP(pkt, peer)
+	n, err := udp.WriteToUDP(pkt, peer)
+	if err == nil && n != len(pkt) {
+		return io.ErrShortWrite
+	}
+	return err
 }
 
 // 当前 ACK 块; consume=true 时清掉待发计数(捎带/独立ACK发出时)
@@ -798,7 +802,7 @@ func (s *session) fecFlush() {
 }
 
 // ---- 接收 ----
-func (s *session) onPacket(pkt []byte, from *net.UDPAddr) {
+func (s *session) onPacket(pkt []byte, from *net.UDPAddr, rx *net.UDPConn) {
 	f, ok := parseHeader(pkt)
 	if !ok || f.sid != s.sid || f.epoch != s.epoch {
 		atomic.AddInt64(&s.m.authDrop, 1)
@@ -856,13 +860,18 @@ func (s *session) onPacket(pkt []byte, from *net.UDPAddr) {
 		if len(body) >= 8 {
 			seq := binary.BigEndian.Uint64(body)
 			s.mu.Lock()
+			// A PONG returned on the old socket does not confirm the new path.
+			if via, ok := s.pingVia[seq]; ok && via.socket != nil && via.socket != rx {
+				s.mu.Unlock()
+				return
+			}
 			if t, ok := s.pingAt[seq]; ok {
 				delete(s.pingAt, seq)
 				s.sampleRTTLocked(time.Since(t))
 			}
-			if ch, ok := s.pingVia[seq]; ok {
+			if via, ok := s.pingVia[seq]; ok {
 				delete(s.pingVia, seq)
-				close(ch)
+				close(via.ready)
 			}
 			s.mu.Unlock()
 		}
@@ -1368,7 +1377,7 @@ func (s *session) sendPing(via chan struct{}) uint64 {
 		s.mu.Lock()
 		s.pingAt[seq] = time.Now()
 		if via != nil {
-			s.pingVia[seq] = via
+			s.pingVia[seq] = pingConfirmation{ready: via}
 		}
 		s.mu.Unlock()
 		b := make([]byte, 8)
@@ -1491,106 +1500,6 @@ func (s *session) rateControl(now time.Time) {
 	}
 }
 
-// ---- 客户端端口跳跃 ----
-func (s *session) hopLoop() {
-	port := 39565
-	for {
-		wait := 45*time.Second + time.Duration(time.Now().UnixNano()%30)*time.Second // 60±15s
-		if os.Getenv("YLTP_HOP_TEST") != "" {
-			wait = 3 * time.Second
-		}
-		select {
-		case <-time.After(wait):
-		case <-s.done:
-			return
-		}
-		span := s.hopSpan
-		if span <= 0 {
-			span = 100
-		}
-		newPort := s.hopBase + int(time.Now().UnixNano()%int64(span))
-		if newPort == port {
-			continue
-		}
-		peer, err := net.ResolveUDPAddr("udp", net.JoinHostPort(s.serverH, itoa(newPort)))
-		if err != nil {
-			continue
-		}
-		network := "udp6"
-		if peer.IP.To4() != nil {
-			network = "udp4"
-		}
-		newUDP, err := net.ListenUDP(network, nil)
-		if err != nil {
-			continue
-		}
-		newUDP.SetReadBuffer(4 << 20)
-		newUDP.SetWriteBuffer(4 << 20)
-		if s.closed.Load() {
-			newUDP.Close()
-			return
-		}
-		go s.recvLoop(newUDP)
-		// PING 确认(Make-Before-Break)
-		confirm := make(chan struct{})
-		s.mu.Lock()
-		s.pingSeq++
-		seq := s.pingSeq
-		s.pingAt[seq] = time.Now()
-		s.pingVia[seq] = confirm
-		s.mu.Unlock()
-		b := make([]byte, 8)
-		binary.BigEndian.PutUint64(b, seq)
-		s.transmitVia(&frame{typ: pktPing, body: b}, newUDP, peer)
-		select {
-		case <-confirm:
-			s.muConn.Lock()
-			if s.closed.Load() {
-				s.muConn.Unlock()
-				newUDP.Close()
-				return
-			}
-			old := s.udp
-			s.udp, s.peer = newUDP, peer
-			s.muConn.Unlock()
-			port = newPort
-			s.mu.Lock()
-			s.m.hops++
-			s.mu.Unlock()
-			log.Printf("端口跳跃成功 -> %d", newPort)
-			go func() {
-				t := time.NewTimer(2 * time.Second) // 旧 socket drain
-				defer t.Stop()
-				select {
-				case <-t.C:
-				case <-s.done:
-				}
-				if old != nil {
-					old.Close()
-				}
-			}()
-		case <-time.After(3 * time.Second):
-			newUDP.Close()
-			log.Printf("端口跳跃确认超时, 保持 %d", port)
-		case <-s.done:
-			newUDP.Close()
-			return
-		}
-	}
-}
-
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	var b []byte
-	for i > 0 {
-		b = append([]byte{byte('0' + i%10)}, b...)
-		i /= 10
-	}
-	return string(b)
-}
-
 func (s *session) recvLoop(udp *net.UDPConn) {
 	buf := make([]byte, 65536)
 	for {
@@ -1602,7 +1511,7 @@ func (s *session) recvLoop(udp *net.UDPConn) {
 			return
 		}
 		pkt := append([]byte{}, buf[:n]...)
-		s.onPacket(pkt, from)
+		s.onPacket(pkt, from, udp)
 	}
 }
 
@@ -1630,6 +1539,9 @@ func (s *session) metricsLoop() {
 				"recv_buf": len(s.recvBuf), "seal_fail": s.m.sealFail,
 				"unacked_span": s.nextSeq - s.maxAckBase,
 				"auth_drop":    atomic.LoadInt64(&s.m.authDrop),
+			}
+			if !s.isServer {
+				m["hop_attempts"], m["hop_timeouts"] = s.m.hopAttempts, s.m.hopTimeouts
 			}
 			s.mu.Unlock()
 			b, _ := json.Marshal(m)
