@@ -101,6 +101,9 @@ type session struct {
 	recvRateVal uint32
 
 	srtt, rttvar time.Duration
+	rttData      int           // observation: samples from data ACKs
+	rttPing      int           // observation: samples from PING/PONG
+	rttMax       time.Duration // observation: largest raw sample
 	minRTT       time.Duration
 	minRTTAt     time.Time
 	pingSeq      uint64
@@ -867,6 +870,7 @@ func (s *session) onPacket(pkt []byte, from *net.UDPAddr, rx *net.UDPConn) {
 			}
 			if t, ok := s.pingAt[seq]; ok {
 				delete(s.pingAt, seq)
+				s.rttPing++
 				s.sampleRTTLocked(time.Since(t))
 			}
 			if via, ok := s.pingVia[seq]; ok {
@@ -1055,6 +1059,9 @@ func (s *session) sampleRTTLocked(r time.Duration) {
 	if r <= 0 {
 		return
 	}
+	if r > s.rttMax {
+		s.rttMax = r
+	}
 	now := time.Now()
 	if s.minRTT == 0 || r < s.minRTT || now.Sub(s.minRTTAt) > 10*time.Minute {
 		s.minRTT, s.minRTTAt = r, now
@@ -1135,6 +1142,7 @@ func (s *session) onAck(a *ackBlock) {
 				if d > 5*time.Millisecond {
 					d = 5 * time.Millisecond
 				}
+				s.rttData++
 				s.sampleRTTLocked(now.Sub(sg.sentAt) - d)
 			}
 			s.unackedByt -= len(sg.pay)
@@ -1527,6 +1535,7 @@ func (s *session) metricsLoop() {
 			m := map[string]any{
 				"yltp": "v2", "sid": s.sid, "server": s.isServer,
 				"srtt_ms": s.srtt.Milliseconds(), "min_rtt_ms": s.minRTT.Milliseconds(),
+				"rtt_data": s.rttData, "rtt_ping": s.rttPing, "rtt_max_ms": s.rttMax.Milliseconds(), "rto_ms": s.rtoLocked().Milliseconds(),
 				"rttvar_ms": s.rttvar.Milliseconds(), "loss_rate": s.lossRate,
 				"sent": s.m.sent, "sent_data": s.m.sent, "recv": s.m.recv, "dup": s.m.dup,
 				"ack_sent": s.m.ackSent, "ack_recv": s.m.ackRecv, "dup_shadow": s.m.dupShadow, "rx_dup_retrans": s.m.rxDupRetrans, "suppressed": s.m.suppressed, "fuse_level": s.fuseLevel,
